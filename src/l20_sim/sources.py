@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import csv
 import json
+import math
 from pathlib import Path
 from typing import Protocol
 
@@ -30,7 +31,18 @@ class MotionSample:
 class MotionSource(Protocol):
     def reset(self) -> None: ...
 
-    def sample(self, timestamp: float) -> MotionSample: ...
+    def sample(self, timestamp: float, *, loop: bool = False) -> MotionSample: ...
+
+
+class StaticSource:
+    def __init__(self, motion_sample: MotionSample) -> None:
+        self.motion_sample = motion_sample
+
+    def reset(self) -> None:
+        return None
+
+    def sample(self, timestamp: float, *, loop: bool = False) -> MotionSample:
+        return self.motion_sample
 
 
 class PresetSource:
@@ -72,6 +84,8 @@ class CsvSource:
             previous: float | None = None
             for line_number, row in enumerate(reader, start=2):
                 timestamp = float(row["timestamp"])
+                if not math.isfinite(timestamp):
+                    raise ValueError(f"timestamp must be finite (line {line_number})")
                 if timestamp < 0 or (previous is not None and timestamp <= previous):
                     raise ValueError(f"timestamps must be non-negative and strictly increasing (line {line_number})")
                 command = L20Command20.from_values(
@@ -96,10 +110,10 @@ class CsvSource:
         query = max(0.0, float(timestamp))
         if loop and self.duration > 0:
             query %= self.duration
-        while self._index + 1 < len(self.samples) and self.samples[self._index + 1].timestamp <= query:
-            self._index += 1
         if query < self.samples[self._index].timestamp:
             self._index = 0
+        while self._index + 1 < len(self.samples) and self.samples[self._index + 1].timestamp <= query:
+            self._index += 1
         return self.samples[self._index]
 
 
@@ -119,4 +133,3 @@ def write_csv(path: Path, samples: list[MotionSample] | tuple[MotionSample, ...]
                 {f"slot_{index:02d}": f"{value:.9f}" for index, value in enumerate(sample.command.values)}
             )
             writer.writerow(row)
-

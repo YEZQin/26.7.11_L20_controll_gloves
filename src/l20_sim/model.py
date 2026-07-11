@@ -3,8 +3,23 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import math
 from pathlib import Path
 import xml.etree.ElementTree as ET
+
+from .protocol import L20_Q16_NAMES
+
+EXPECTED_MIMICS = {
+    "thumb_joint4": "thumb_joint3",
+    "index_joint3": "index_joint2",
+    "middle_joint3": "middle_joint2",
+    "ring_joint3": "ring_joint2",
+    "little_joint3": "little_joint2",
+}
+EXPECTED_FIXED = {
+    "thumb_joint5", "index_joint4", "middle_joint4", "ring_joint4", "little_joint4"
+}
+EXPECTED_JOINTS = set(L20_Q16_NAMES) | set(EXPECTED_MIMICS) | EXPECTED_FIXED
 
 
 class ModelValidationError(ValueError):
@@ -94,22 +109,27 @@ def inspect_urdf(path: Path) -> UrdfModel:
         limit = element.find("limit")
         mimic_element = element.find("mimic")
         mimic = None
-        if mimic_element is not None:
-            source = mimic_element.attrib.get("joint", "")
-            mimic = MimicSpec(
-                source=source,
-                multiplier=float(mimic_element.attrib.get("multiplier", "1")),
-                offset=float(mimic_element.attrib.get("offset", "0")),
+        try:
+            if mimic_element is not None:
+                source = mimic_element.attrib.get("joint", "")
+                mimic = MimicSpec(
+                    source=source,
+                    multiplier=float(mimic_element.attrib.get("multiplier", "1")),
+                    offset=float(mimic_element.attrib.get("offset", "0")),
+                )
+            joints[name] = JointSpec(
+                name=name,
+                kind=kind,
+                lower=_optional_float(limit, "lower"),
+                upper=_optional_float(limit, "upper"),
+                effort=_optional_float(limit, "effort"),
+                velocity=_optional_float(limit, "velocity"),
+                mimic=mimic,
             )
-        joints[name] = JointSpec(
-            name=name,
-            kind=kind,
-            lower=_optional_float(limit, "lower"),
-            upper=_optional_float(limit, "upper"),
-            effort=_optional_float(limit, "effort"),
-            velocity=_optional_float(limit, "velocity"),
-            mimic=mimic,
-        )
+        except ValueError as exc:
+            raise ModelValidationError(
+                f"joint {name} contains invalid numeric URDF data: {exc}"
+            ) from exc
 
     mesh_paths: list[Path] = []
     for mesh in root.findall(".//mesh"):
@@ -134,12 +154,32 @@ def validate_l20_model(path: Path) -> UrdfModel:
     for label, (actual, wanted) in expected.items():
         if actual != wanted:
             errors.append(f"expected {wanted} {label}, found {actual}")
+    if set(model.joints) != EXPECTED_JOINTS:
+        missing = sorted(EXPECTED_JOINTS - set(model.joints))
+        extra = sorted(set(model.joints) - EXPECTED_JOINTS)
+        errors.append(f"unexpected L20 joint names; missing={missing}, extra={extra}")
+    if set(model.independent_revolute) != set(L20_Q16_NAMES):
+        errors.append("independent L20 joint names do not match the 16-slot schema")
+    for name, joint in model.revolute.items():
+        if (
+            joint.lower is None or joint.upper is None
+            or not math.isfinite(joint.lower) or not math.isfinite(joint.upper)
+            or joint.lower >= joint.upper
+        ):
+            errors.append(f"finite ordered limits required for joint {name}")
+        for label, value in (("effort", joint.effort), ("velocity", joint.velocity)):
+            if value is None or not math.isfinite(value) or value <= 0:
+                errors.append(f"finite positive {label} required for joint {name}")
     for name, mimic in model.mimics.items():
         if mimic.source not in model.revolute:
             errors.append(f"mimic joint {name} references missing revolute joint {mimic.source}")
+        if not math.isfinite(mimic.multiplier) or not math.isfinite(mimic.offset):
+            errors.append(f"mimic joint {name} has non-finite multiplier or offset")
+    actual_mimics = {name: mimic.source for name, mimic in model.mimics.items()}
+    if actual_mimics != EXPECTED_MIMICS:
+        errors.append(f"unexpected L20 mimic topology: {actual_mimics}")
     if model.missing_meshes:
         errors.append("missing meshes: " + ", ".join(str(path) for path in model.missing_meshes))
     if errors:
         raise ModelValidationError(f"invalid L20 model {model.path}: " + "; ".join(errors))
     return model
-

@@ -54,15 +54,14 @@ class CommandRateLimiter:
         if self.max_delta_per_second <= 0:
             raise ValueError("max_delta_per_second must be positive")
 
-    def reset(self) -> None:
-        self._previous = None
+    def reset(self, safe_initial_command: L20Command20) -> None:
+        self._previous = safe_initial_command
 
     def apply(self, command: L20Command20, dt: float) -> L20Command20:
         if dt <= 0:
             raise ValueError("dt must be positive")
         if self._previous is None:
-            self._previous = command
-            return command
+            raise RuntimeError("rate limiter requires an explicit safe initial command")
         maximum = self.max_delta_per_second * dt
         values = []
         for previous, target in zip(self._previous.values, command.values, strict=True):
@@ -70,4 +69,3 @@ class CommandRateLimiter:
             values.append(previous + delta)
         self._previous = L20Command20.from_values(values, clamp=True)
         return self._previous
-

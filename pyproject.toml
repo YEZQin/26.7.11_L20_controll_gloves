@@ -7,11 +7,9 @@ name = "l20-sim-platform"
 version = "0.1.0"
 description = "Offline-capable LinkerHand L20 simulation and control platform"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.10,<3.13"
 license = {text = "Apache-2.0"}
-dependencies = [
-  "pybullet==3.2.7; python_version < '3.12'",
-]
+dependencies = ["pybullet==3.2.7"]
 
 [project.optional-dependencies]
 dev = ["pytest==8.4.1"]
@@ -24,6 +22,15 @@ package-dir = {"" = "src"}
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.data-files]
+"share/l20_sim_platform/assets/l20/left" = ["assets/l20/left/*.urdf"]
+"share/l20_sim_platform/assets/l20/left/meshes" = ["assets/l20/left/meshes/*.STL"]
+"share/l20_sim_platform/assets/l20/right" = ["assets/l20/right/*.urdf"]
+"share/l20_sim_platform/assets/l20/right/meshes" = ["assets/l20/right/meshes/*.STL"]
+"share/l20_sim_platform/config" = ["config/*.json"]
+"share/l20_sim_platform/data" = ["data/*.json", "data/*.csv"]
+"share/l20_sim_platform/licenses" = ["LICENSE", "LICENSES/*"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

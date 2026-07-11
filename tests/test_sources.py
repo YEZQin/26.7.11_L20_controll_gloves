@@ -47,7 +47,32 @@ def test_csv_rejects_non_monotonic_timestamps(tmp_path: Path):
         CsvSource(path)
 
 
+@pytest.mark.parametrize("bad_timestamp", ["nan", "inf", "-inf"])
+def test_csv_rejects_non_finite_timestamps(tmp_path: Path, bad_timestamp: str):
+    path = tmp_path / "nonfinite.csv"
+    path.write_text(
+        "timestamp," + ",".join(f"slot_{i:02d}" for i in range(20)) + ",gesture_name,source\n"
+        + bad_timestamp + "," + ",".join(["0"] * 20) + ",bad,test\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="finite.*line 2"):
+        CsvSource(path)
+
+
+def test_csv_loop_wraps_to_correct_sample_after_reaching_end(tmp_path: Path):
+    presets = PresetSource()
+    samples = [
+        presets.motion_sample("张开", 0.0),
+        presets.motion_sample("握拳", 0.01),
+        presets.motion_sample("张开", 0.02),
+    ]
+    path = tmp_path / "loop.csv"
+    write_csv(path, samples)
+    source = CsvSource(path)
+    assert source.sample(0.02).timestamp == 0.02
+    assert source.sample(0.031, loop=True).timestamp == 0.01
+
+
 def test_default_data_root_contains_online_source_metadata():
     source = PresetSource(data_root() / "official_presets.json")
     assert source.metadata["commit"] == "5f4f36c660843f7fc26990348d49b402ed9fac48"
-

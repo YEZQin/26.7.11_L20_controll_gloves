@@ -48,3 +48,30 @@ def test_missing_mesh_reports_resolved_path(tmp_path: Path):
     assert model.missing_meshes == (tmp_path / "meshes" / "not_present.STL",)
     with pytest.raises(ModelValidationError, match="not_present.STL"):
         validate_l20_model(path)
+
+
+def test_same_joint_counts_with_wrong_l20_name_are_rejected(tmp_path: Path):
+    original = urdf_path("right").read_text(encoding="utf-8")
+    broken = original.replace('name="thumb_joint0"', 'name="thumb_jointX"', 1)
+    path = tmp_path / "wrong-name.urdf"
+    path.write_text(broken, encoding="utf-8")
+    with pytest.raises(ModelValidationError, match="joint names"):
+        validate_l20_model(path)
+
+
+def test_non_finite_joint_limit_is_rejected(tmp_path: Path):
+    original = urdf_path("right").read_text(encoding="utf-8")
+    broken = original.replace('lower="-0.297"', 'lower="nan"', 1)
+    path = tmp_path / "nan-limit.urdf"
+    path.write_text(broken, encoding="utf-8")
+    with pytest.raises(ModelValidationError, match="finite ordered limits.*thumb_joint0"):
+        validate_l20_model(path)
+
+
+def test_malformed_joint_number_has_contextual_model_error(tmp_path: Path):
+    original = urdf_path("right").read_text(encoding="utf-8")
+    broken = original.replace('lower="-0.297"', 'lower="not-a-number"', 1)
+    path = tmp_path / "bad-number.urdf"
+    path.write_text(broken, encoding="utf-8")
+    with pytest.raises(ModelValidationError, match="thumb_joint0.*numeric"):
+        inspect_urdf(path)

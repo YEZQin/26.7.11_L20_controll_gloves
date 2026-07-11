@@ -36,7 +36,7 @@ def test_rate_limiter_bounds_per_second_change_and_preserves_reserved_slots():
     limiter = CommandRateLimiter(max_delta_per_second=100.0)
     start = L20Command20.from_values([0.0] * 20)
     target = L20Command20.from_values([255.0] * 20)
-    assert limiter.apply(start, 0.01) == start
+    limiter.reset(start)
     limited = limiter.apply(target, 0.1)
     assert limited.values[0] == pytest.approx(10.0)
     assert limited.values[11:15] == (255.0,) * 4
@@ -46,3 +46,9 @@ def test_rate_limiter_rejects_invalid_dt():
     limiter = CommandRateLimiter(100.0)
     with pytest.raises(ValueError, match="dt"):
         limiter.apply(L20Command20.from_values([0.0] * 20), 0.0)
+
+
+def test_rate_limiter_requires_explicit_safe_initial_command():
+    limiter = CommandRateLimiter(100.0)
+    with pytest.raises(RuntimeError, match="safe initial"):
+        limiter.apply(L20Command20.from_values([0.0] * 20), 0.1)
