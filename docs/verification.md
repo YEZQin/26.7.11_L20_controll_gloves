@@ -19,12 +19,12 @@
 .\.venv\Scripts\python.exe -m pytest -q --basetemp=.test-tmp-final
 ```
 
-最终结果：`68 passed in 5.93s`，0 失败。
+最终结果：`70 passed in 6.19s`，0 失败。
 
 覆盖内容包括：
 
 - 20 槽输入、保留槽、NaN/Infinity 和限幅；
-- 精确 URDF 拓扑、关节限位、mesh 和 mimic；
+- 固定 SHA-256 的官方 URDF 内容、精确拓扑、关节限位、mesh 和 mimic；
 - 左右手映射、逆映射和 mimic 展开；
 - 官方动作、CSV、minimum-jerk、循环和首帧安全限速；
 - PyBullet 双手加载、测量状态、运动和急停；

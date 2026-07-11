@@ -75,3 +75,18 @@ def test_malformed_joint_number_has_contextual_model_error(tmp_path: Path):
     path.write_text(broken, encoding="utf-8")
     with pytest.raises(ModelValidationError, match="thumb_joint0.*numeric"):
         inspect_urdf(path)
+
+
+@pytest.mark.parametrize(
+    "old,new",
+    [
+        ('lower="-0.297"', 'lower="-0.296"'),
+        ('multiplier="1.06399"', 'multiplier="1.05"'),
+    ],
+)
+def test_numerically_modified_official_urdf_is_rejected(tmp_path: Path, old: str, new: str):
+    original = urdf_path("right").read_text(encoding="utf-8")
+    path = tmp_path / "modified-official.urdf"
+    path.write_text(original.replace(old, new, 1), encoding="utf-8")
+    with pytest.raises(ModelValidationError, match="pinned official URDF content"):
+        validate_l20_model(path)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import hashlib
 import math
 from pathlib import Path
 import xml.etree.ElementTree as ET
@@ -20,6 +21,10 @@ EXPECTED_FIXED = {
     "thumb_joint5", "index_joint4", "middle_joint4", "ring_joint4", "little_joint4"
 }
 EXPECTED_JOINTS = set(L20_Q16_NAMES) | set(EXPECTED_MIMICS) | EXPECTED_FIXED
+EXPECTED_URDF_SHA256 = {
+    "linker_hand_l20_left": "46fbf79bb4980604745f0781163c3ed8fdf371b9de750c39735aee9b9e061463",
+    "linker_hand_l20_right": "27e2eddb72a6bcd8c79ee703f4992dc063e69e22991412f9b8d75ef789896ba2",
+}
 
 
 class ModelValidationError(ValueError):
@@ -144,6 +149,13 @@ def inspect_urdf(path: Path) -> UrdfModel:
 def validate_l20_model(path: Path) -> UrdfModel:
     model = inspect_urdf(path)
     errors: list[str] = []
+    actual_hash = hashlib.sha256(model.path.read_bytes()).hexdigest()
+    expected_hash = EXPECTED_URDF_SHA256.get(model.robot_name)
+    if expected_hash is None or actual_hash != expected_hash:
+        errors.append(
+            "model does not match pinned official URDF content "
+            f"for {model.robot_name!r} (sha256={actual_hash})"
+        )
     expected = {
         "joints": (len(model.joints), 26),
         "revolute joints": (len(model.revolute), 21),
