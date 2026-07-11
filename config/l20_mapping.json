@@ -1,0 +1,11 @@
+{
+  "source": {
+    "repository": "https://github.com/linker-bot/linkerhand-sim",
+    "commit": "539f03b2a96bd1456db0b5ff2abeee14326207d2",
+    "file": "linker_hand_pybullet_ros2/linker_hand_pybullet_ros2/utils/mapping.py"
+  },
+  "directions": {
+    "left": [-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 0, 0, 0, 0, -1, -1, -1, -1, -1],
+    "right": [-1, -1, -1, -1, -1, -1, 1, 1, 1, 1, -1, 0, 0, 0, 0, -1, -1, -1, -1, -1]
+  }
+}
