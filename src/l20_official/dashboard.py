@@ -1,0 +1,193 @@
+"""Four-tab PyQt control station for official L20 simulation and sensors."""
+
+from __future__ import annotations
+
+from collections import deque
+from dataclasses import dataclass, replace
+from queue import Empty, Full
+from typing import Any
+
+import numpy as np
+from PyQt5 import QtCore, QtWidgets
+import pyqtgraph as pg
+
+from .dashboard_model import DashboardReducer, DashboardState
+from .frames import SafetyEvent
+from .tactile import FINGERS, TactileFrame, display_matrix
+
+
+@dataclass(frozen=True, slots=True)
+class DashboardQueues:
+    snapshots: Any
+    events: Any
+    control: Any
+
+
+def publish_latest(channel: Any, value: object) -> None:
+    try:
+        channel.put_nowait(value)
+        return
+    except Full:
+        pass
+    try:
+        channel.get_nowait()
+    except Empty:
+        pass
+    try:
+        channel.put_nowait(value)
+    except Full:
+        pass
+
+
+class ControlStationWindow(QtWidgets.QMainWindow):
+    def __init__(self, queues: DashboardQueues, state: DashboardState) -> None:
+        super().__init__()
+        self.queues = queues
+        self.reducer = DashboardReducer(state)
+        self.setWindowTitle(f"LinkerHand L20 官方仿真控制站 - {state.hand}")
+        self.resize(1280, 900)
+        central = QtWidgets.QWidget()
+        layout = QtWidgets.QVBoxLayout(central)
+        self.banner = QtWidgets.QLabel("SIMULATION ONLY / HARDWARE OUTPUT DISABLED")
+        self.banner.setAlignment(QtCore.Qt.AlignCenter)
+        self.banner.setStyleSheet("background:#a40000;color:white;font-weight:bold;padding:8px")
+        layout.addWidget(self.banner)
+        self.tabs = QtWidgets.QTabWidget()
+        layout.addWidget(self.tabs)
+        self.setCentralWidget(central)
+        self._build_joint_tab(state)
+        self._build_tactile_tab()
+        self._build_trajectory_tab()
+        self._build_diagnostics_tab(state)
+        self.control_timer = QtCore.QTimer(self)
+        self.control_timer.setSingleShot(True)
+        self.control_timer.setInterval(33)
+        self.control_timer.timeout.connect(self._publish_manual_frame)
+        self.poll_timer = QtCore.QTimer(self)
+        self.poll_timer.timeout.connect(self._consume_snapshots)
+        self.poll_timer.start(33)
+
+    def _build_joint_tab(self, state: DashboardState) -> None:
+        page = QtWidgets.QWidget()
+        form = QtWidgets.QGridLayout(page)
+        self.joint_sliders: list[QtWidgets.QSlider] = []
+        self.joint_values: list[QtWidgets.QLabel] = []
+        for row, item in enumerate(state.sliders):
+            label = QtWidgets.QLabel(item.label)
+            slider = QtWidgets.QSlider(QtCore.Qt.Horizontal)
+            slider.setRange(0, 255)
+            slider.setValue(round(item.value))
+            slider.setEnabled(item.enabled)
+            value = QtWidgets.QLabel(str(round(item.value)))
+            slider.valueChanged.connect(lambda current, slot=item.slot: self._slider_changed(slot, current))
+            form.addWidget(label, row, 0)
+            form.addWidget(slider, row, 1)
+            form.addWidget(value, row, 2)
+            self.joint_sliders.append(slider)
+            self.joint_values.append(value)
+        scroll = QtWidgets.QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setWidget(page)
+        self.tabs.addTab(scroll, "关节控制")
+
+    def _build_tactile_tab(self) -> None:
+        page = QtWidgets.QWidget()
+        layout = QtWidgets.QGridLayout(page)
+        self.tactile_images: dict[str, pg.ImageItem] = {}
+        self.tactile_curves: dict[str, pg.PlotDataItem] = {}
+        self.tactile_history = {finger: deque([0.0], maxlen=100) for finger in FINGERS}
+        for col, finger in enumerate(FINGERS):
+            group = QtWidgets.QGroupBox(finger)
+            group_layout = QtWidgets.QVBoxLayout(group)
+            heatmap = pg.PlotWidget()
+            image = pg.ImageItem(np.zeros((12, 6), dtype=np.float32))
+            heatmap.addItem(image)
+            heatmap.setAspectLocked(False)
+            waveform = pg.PlotWidget()
+            curve = waveform.plot([], [], pen=pg.mkPen(pg.intColor(col, 5), width=2))
+            group_layout.addWidget(heatmap)
+            group_layout.addWidget(waveform)
+            layout.addWidget(group, 0, col)
+            self.tactile_images[finger] = image
+            self.tactile_curves[finger] = curve
+        self.palm_status = QtWidgets.QLabel("无掌心压力数据（官方 L20 SDK 当前未提供）")
+        self.palm_status.setEnabled(False)
+        layout.addWidget(self.palm_status, 1, 0, 1, 5)
+        self.tabs.addTab(page, "触觉传感")
+
+    def _build_trajectory_tab(self) -> None:
+        page = QtWidgets.QWidget()
+        layout = QtWidgets.QGridLayout(page)
+        groups = ((0, 1, 2, 3, 4), (5, 6, 7, 8, 9), (10, 11, 12, 13, 14), (15, 16, 17, 18, 19))
+        self.trajectory_curves: dict[int, pg.PlotDataItem] = {}
+        self.trajectory_history = {slot: deque(maxlen=300) for slot in range(20)}
+        self.trajectory_times: deque[float] = deque(maxlen=300)
+        for row, slots in enumerate(groups):
+            plot = pg.PlotWidget()
+            plot.setYRange(0, 255)
+            plot.showGrid(x=True, y=True, alpha=0.25)
+            for color, slot in enumerate(slots):
+                self.trajectory_curves[slot] = plot.plot(
+                    [], [], pen=pg.mkPen(pg.intColor(color, 5)), symbol="o", symbolSize=3
+                )
+            layout.addWidget(plot, row, 0)
+        self.tabs.addTab(page, "原始轨迹")
+
+    def _build_diagnostics_tab(self, state: DashboardState) -> None:
+        page = QtWidgets.QWidget()
+        layout = QtWidgets.QVBoxLayout(page)
+        self.diagnostics = QtWidgets.QLabel(
+            f"映射: {state.mapping_profile}\n输入: manual\n武装: 否\n保持: 否\n急停: 否"
+        )
+        layout.addWidget(self.diagnostics)
+        for text, event in (("急停", SafetyEvent.ESTOP), ("复位急停", SafetyEvent.RESET_ESTOP), ("保持", SafetyEvent.HOLD)):
+            button = QtWidgets.QPushButton(text)
+            button.clicked.connect(lambda _checked=False, item=event: self.queues.events.put(item))
+            layout.addWidget(button)
+        layout.addStretch(1)
+        self.tabs.addTab(page, "遥操作与诊断")
+
+    def _slider_changed(self, slot: int, value: int) -> None:
+        self.reducer.slider_event(slot, value)
+        self.joint_values[slot].setText(str(value))
+        self.control_timer.start()
+
+    def _publish_manual_frame(self) -> None:
+        values = [slider.value() for slider in self.joint_sliders]
+        for slot in range(11, 15):
+            values[slot] = 255
+        command = self.reducer.state.command.from_values(values)
+        self.reducer.state = replace(self.reducer.state, command=command)
+        publish_latest(self.queues.control, command)
+
+    def update_tactile(self, frame: TactileFrame) -> None:
+        self.reducer.apply_tactile(frame)
+        for finger in FINGERS:
+            matrix = frame.matrices[finger]
+            self.tactile_images[finger].setImage(display_matrix(matrix), autoLevels=True)
+            history = self.tactile_history[finger]
+            history.append(float(matrix.sum()))
+            self.tactile_curves[finger].setData(tuple(history))
+
+    def update_trajectory(self, timestamp: float, command: tuple[float, ...]) -> None:
+        self.trajectory_times.append(timestamp)
+        for slot, value in enumerate(command):
+            self.trajectory_history[slot].append(value)
+            self.trajectory_curves[slot].setData(tuple(self.trajectory_times), tuple(self.trajectory_history[slot]))
+
+    def _consume_snapshots(self) -> None:
+        latest: object | None = None
+        while True:
+            try:
+                latest = self.queues.snapshots.get_nowait()
+            except Empty:
+                break
+        if isinstance(latest, TactileFrame):
+            self.update_tactile(latest)
+
+
+def run_dashboard(queues: DashboardQueues, state: DashboardState) -> int:
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    window = ControlStationWindow(queues, state)
+    window.show()
+    return int(app.exec_())

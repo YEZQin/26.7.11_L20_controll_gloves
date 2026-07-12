@@ -1,0 +1,56 @@
+from __future__ import annotations
+
+import os
+from queue import Queue
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PyQt5 import QtWidgets
+
+from l20_official.dashboard import ControlStationWindow, DashboardQueues
+from l20_official.dashboard_model import DashboardState
+
+
+def app() -> QtWidgets.QApplication:
+    return QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+
+
+def queues() -> DashboardQueues:
+    return DashboardQueues(Queue(maxsize=1), Queue(), Queue(maxsize=1))
+
+
+def test_dashboard_has_four_tabs_and_twenty_sliders() -> None:
+    application = app()
+    window = ControlStationWindow(queues(), DashboardState.initial("right"))
+    assert [window.tabs.tabText(i) for i in range(window.tabs.count())] == [
+        "关节控制", "触觉传感", "原始轨迹", "遥操作与诊断"
+    ]
+    assert len(window.joint_sliders) == 20
+    assert all(not window.joint_sliders[i].isEnabled() for i in range(11, 15))
+    assert "HARDWARE OUTPUT DISABLED" in window.banner.text()
+    window.close()
+    application.processEvents()
+
+
+def test_dashboard_has_five_heatmaps_waveforms_and_unavailable_palm() -> None:
+    application = app()
+    window = ControlStationWindow(queues(), DashboardState.initial("left"))
+    expected = {"thumb", "index", "middle", "ring", "little"}
+    assert set(window.tactile_images) == expected
+    assert set(window.tactile_curves) == expected
+    assert "无掌心压力" in window.palm_status.text()
+    window.close()
+    application.processEvents()
+
+
+def test_slider_change_coalesces_to_latest_command() -> None:
+    application = app()
+    channel = queues()
+    window = ControlStationWindow(channel, DashboardState.initial("right"))
+    window.joint_sliders[0].setValue(10)
+    window.joint_sliders[0].setValue(20)
+    window._publish_manual_frame()
+    command = channel.control.get_nowait()
+    assert command.values[0] == 20
+    window.close()
+    application.processEvents()
