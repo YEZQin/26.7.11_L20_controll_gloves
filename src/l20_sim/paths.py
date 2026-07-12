@@ -39,3 +39,9 @@ def urdf_path(hand: str) -> Path:
     if hand not in {"left", "right"}:
         raise ValueError(f"hand must be left or right, got {hand!r}")
     return asset_root() / "l20" / hand / f"linkerhand_l20_{hand}.urdf"
+
+
+def mjcf_path(hand: str) -> Path:
+    if hand not in {"left", "right"}:
+        raise ValueError(f"hand must be left or right, got {hand!r}")
+    return asset_root() / "l20" / hand / f"linkerhand_l20_{hand}.xml"
