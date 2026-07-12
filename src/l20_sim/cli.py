@@ -1,4 +1,4 @@
-"""Command-line interface for validation, sample generation and simulation."""
+"""Command-line interface for validation, data generation and simulation."""
 
 from __future__ import annotations
 
@@ -9,13 +9,16 @@ import sys
 from typing import Sequence
 
 from .app import SimulationApp
-from .backend import PyBulletBackend
+from .backend import HandBackend, PyBulletBackend
 from .mapping import L20Mapper
+from .mjcf import validate_l20_mjcf
 from .model import validate_l20_model
-from .paths import data_root, urdf_path
+from .mujoco_backend import MujocoBackend
+from .paths import data_root, mjcf_path, urdf_path
 from .recorder import FrameRecorder
 from .sources import CsvSource, PresetSource, StaticSource, write_csv
 from .trajectory import generate_trajectory
+from .trajectory_view import TrajectoryMonitor
 
 
 def _positive_int(value: str) -> int:
@@ -26,30 +29,48 @@ def _positive_int(value: str) -> int:
 
 
 def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="l20-sim", description="LinkerHand L20 simulation platform")
+    parser = argparse.ArgumentParser(
+        prog="l20-sim", description="LinkerHand L20 simulation platform"
+    )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
-    validate = subparsers.add_parser("validate", help="validate official URDF and meshes")
+    validate = subparsers.add_parser(
+        "validate", help="validate official URDF, MJCF and meshes"
+    )
     validate.add_argument("--hand", choices=("left", "right", "both"), default="both")
 
-    generate = subparsers.add_parser("generate-sample", help="generate the official open/fist CSV")
+    generate = subparsers.add_parser(
+        "generate-sample", help="generate the official open/fist CSV"
+    )
     generate.add_argument("--output", type=Path, default=data_root() / "sample_open_fist.csv")
 
     subparsers.add_parser("list-presets", help="list official L20 gestures")
 
     for name, gui, help_text in (
-        ("smoke", False, "run a finite DIRECT-mode simulation check"),
-        ("run", True, "open the interactive PyBullet visualizer"),
+        ("smoke", False, "run a finite headless simulation check"),
+        ("run", True, "open the interactive MuJoCo visualizer"),
     ):
         command = subparsers.add_parser(name, help=help_text)
-        command.set_defaults(gui=gui)
+        command.set_defaults(gui=gui, trajectory_window=gui)
+        command.add_argument(
+            "--backend", choices=("mujoco", "pybullet"), default="mujoco"
+        )
         command.add_argument("--hand", choices=("left", "right"), default="right")
         command.add_argument("--preset", default="张开")
         command.add_argument("--csv", type=Path)
-        command.add_argument("--frames", type=int if gui else _positive_int, default=120 if not gui else 0)
+        command.add_argument(
+            "--frames", type=int if gui else _positive_int, default=0 if gui else 120
+        )
         command.add_argument("--loop", action="store_true")
         command.add_argument("--speed", type=float, default=1.0)
         command.add_argument("--log", type=Path)
+        if gui:
+            command.add_argument(
+                "--no-trajectory-window",
+                action="store_false",
+                dest="trajectory_window",
+                help="do not open the synchronized raw trajectory window",
+            )
     return parser
 
 
@@ -57,10 +78,11 @@ def _validate(hand: str) -> int:
     hands = ("left", "right") if hand == "both" else (hand,)
     for selected in hands:
         model = validate_l20_model(urdf_path(selected))
+        mjcf = validate_l20_mjcf(mjcf_path(selected), model)
         print(
             f"{selected}: OK - {len(model.joints)} joints, {len(model.revolute)} revolute, "
             f"{len(model.mimics)} mimic, {len(model.independent_revolute)} independent, "
-            f"{len(model.mesh_paths)} meshes"
+            f"{len(model.mesh_paths)} meshes, {len(mjcf.actuator_joints)} MuJoCo actuators"
         )
     return 0
 
@@ -76,28 +98,55 @@ def _generate(output: Path) -> int:
     return 0
 
 
+def _make_backend(name: str, hand: str, gui: bool) -> HandBackend:
+    if name == "mujoco":
+        return MujocoBackend(hand, gui=gui)
+    if name == "pybullet":
+        return PyBulletBackend(hand, gui=gui)
+    raise ValueError(f"unknown backend: {name}")
+
+
 def _simulate(args: argparse.Namespace) -> int:
     model = validate_l20_model(urdf_path(args.hand))
+    validate_l20_mjcf(mjcf_path(args.hand), model)
     mapper = L20Mapper.for_hand(args.hand, model)
     presets = PresetSource()
     if args.csv is not None:
         source = CsvSource(args.csv)
+        plot_samples = source.samples
     else:
         source = StaticSource(presets.motion_sample(args.preset))
+        plot_samples = (source.motion_sample,)
+
     log_path = args.log
     if args.gui and log_path is None:
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
         log_path = data_root() / "logs" / f"l20-{args.hand}-{stamp}.jsonl"
     recorder = FrameRecorder(log_path) if log_path is not None else None
-    backend = PyBulletBackend(args.hand, gui=args.gui)
+    backend = _make_backend(args.backend, args.hand, args.gui)
+    monitor = TrajectoryMonitor(plot_samples) if args.trajectory_window else None
+    if monitor is not None:
+        monitor.start()
     app = SimulationApp(
-        mapper, source, backend, safe_command=presets.get("张开"), recorder=recorder, loop=args.loop,
-        speed=args.speed, real_time=args.gui,
+        mapper,
+        source,
+        backend,
+        safe_command=presets.get("张开"),
+        recorder=recorder,
+        frame_sink=None if monitor is None else monitor.publish,
+        loop=args.loop,
+        speed=args.speed,
+        real_time=args.gui,
     )
     if args.gui:
         print("Controls: SPACE pause | . single step | L loop | +/- speed | E stop | Q quit")
-    result = app.run(max_frames=None if args.frames == 0 else args.frames)
-    mode = "GUI" if args.gui else "DIRECT smoke"
+    try:
+        result = app.run(max_frames=None if args.frames == 0 else args.frames)
+    finally:
+        if monitor is not None:
+            monitor.close()
+    backend_label = "MuJoCo" if args.backend == "mujoco" else "PyBullet"
+    mode = f"{backend_label} GUI" if args.gui else f"{backend_label} DIRECT smoke"
     print(
         f"{mode} OK: hand={args.hand}, frames={result.frames}, "
         f"simulation_time={result.simulation_time:.4f}s"
