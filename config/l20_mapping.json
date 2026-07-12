@@ -4,6 +4,24 @@
     "commit": "539f03b2a96bd1456db0b5ff2abeee14326207d2",
     "file": "linker_hand_pybullet_ros2/linker_hand_pybullet_ros2/utils/mapping.py"
   },
+  "joint_to_slot": {
+    "thumb_joint0": 10,
+    "thumb_joint1": 5,
+    "thumb_joint2": 0,
+    "thumb_joint3": 15,
+    "index_joint0": 6,
+    "index_joint1": 1,
+    "index_joint2": 16,
+    "middle_joint0": 7,
+    "middle_joint1": 2,
+    "middle_joint2": 17,
+    "ring_joint0": 8,
+    "ring_joint1": 3,
+    "ring_joint2": 18,
+    "little_joint0": 9,
+    "little_joint1": 4,
+    "little_joint2": 19
+  },
   "directions": {
     "left": [-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 0, 0, 0, 0, -1, -1, -1, -1, -1],
     "right": [-1, -1, -1, -1, -1, -1, 1, 1, 1, 1, -1, 0, 0, 0, 0, -1, -1, -1, -1, -1]

@@ -7,7 +7,7 @@ import json
 
 from .model import UrdfModel
 from .paths import project_root
-from .protocol import L20_ACTIVE_SLOTS, L20_Q16_NAMES, L20Command20
+from .protocol import L20_JOINT_TO_SLOT, L20_Q16_NAMES, L20Command20
 
 
 def _clamp(value: float, lower: float, upper: float) -> float:
@@ -29,6 +29,8 @@ class L20Mapper:
         directions = tuple(int(value) for value in config["directions"][hand])
         if len(directions) != 20:
             raise ValueError(f"mapping for {hand} must contain 20 directions")
+        if config.get("joint_to_slot") != L20_JOINT_TO_SLOT:
+            raise ValueError("configured L20 joint map does not match the pinned official map")
         for name in L20_Q16_NAMES:
             joint = model.independent_revolute.get(name)
             if joint is None:
@@ -39,7 +41,7 @@ class L20Mapper:
 
     def to_q16(self, command: L20Command20) -> dict[str, float]:
         targets: dict[str, float] = {}
-        for slot, name in zip(L20_ACTIVE_SLOTS, L20_Q16_NAMES, strict=True):
+        for name, slot in L20_JOINT_TO_SLOT.items():
             joint = self.model.joints[name]
             assert joint.lower is not None and joint.upper is not None
             ratio = command.values[slot] / 255.0
@@ -50,7 +52,7 @@ class L20Mapper:
 
     def to_command20(self, q16: dict[str, float]) -> L20Command20:
         values = [255.0] * 20
-        for slot, name in zip(L20_ACTIVE_SLOTS, L20_Q16_NAMES, strict=True):
+        for name, slot in L20_JOINT_TO_SLOT.items():
             if name not in q16:
                 raise ValueError(f"q16 is missing joint {name}")
             joint = self.model.joints[name]

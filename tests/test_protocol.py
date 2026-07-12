@@ -14,20 +14,20 @@ def test_protocol_schema_matches_l20_active_slots():
     assert L20_ACTIVE_SLOTS == (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 16, 17, 18, 19)
     assert L20_Q16_NAMES == (
         "thumb_joint0",
-        "index_joint1",
-        "middle_joint1",
-        "ring_joint1",
-        "little_joint1",
         "thumb_joint1",
-        "index_joint0",
-        "middle_joint0",
-        "ring_joint0",
-        "little_joint0",
         "thumb_joint2",
         "thumb_joint3",
+        "index_joint0",
+        "index_joint1",
         "index_joint2",
+        "middle_joint0",
+        "middle_joint1",
         "middle_joint2",
+        "ring_joint0",
+        "ring_joint1",
         "ring_joint2",
+        "little_joint0",
+        "little_joint1",
         "little_joint2",
     )
 

@@ -10,24 +10,28 @@ from typing import Iterable
 L20_ACTIVE_SLOTS = (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 16, 17, 18, 19)
 L20_RESERVED_SLOTS = (11, 12, 13, 14)
 L20_RESERVED_VALUE = 255.0
-L20_Q16_NAMES = (
-    "thumb_joint0",
-    "index_joint1",
-    "middle_joint1",
-    "ring_joint1",
-    "little_joint1",
-    "thumb_joint1",
-    "index_joint0",
-    "middle_joint0",
-    "ring_joint0",
-    "little_joint0",
-    "thumb_joint2",
-    "thumb_joint3",
-    "index_joint2",
-    "middle_joint2",
-    "ring_joint2",
-    "little_joint2",
-)
+L20_JOINT_TO_SLOT = {
+    "thumb_joint0": 10,
+    "thumb_joint1": 5,
+    "thumb_joint2": 0,
+    "thumb_joint3": 15,
+    "index_joint0": 6,
+    "index_joint1": 1,
+    "index_joint2": 16,
+    "middle_joint0": 7,
+    "middle_joint1": 2,
+    "middle_joint2": 17,
+    "ring_joint0": 8,
+    "ring_joint1": 3,
+    "ring_joint2": 18,
+    "little_joint0": 9,
+    "little_joint1": 4,
+    "little_joint2": 19,
+}
+L20_Q16_NAMES = tuple(L20_JOINT_TO_SLOT)
+
+if set(L20_JOINT_TO_SLOT.values()) != set(L20_ACTIVE_SLOTS):
+    raise RuntimeError("official L20 joint map must cover exactly the 16 active slots")
 
 
 class CommandValidationError(ValueError):

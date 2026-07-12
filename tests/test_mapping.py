@@ -3,7 +3,27 @@ import pytest
 from l20_sim.mapping import L20Mapper
 from l20_sim.model import validate_l20_model
 from l20_sim.paths import urdf_path
-from l20_sim.protocol import L20Command20, L20_Q16_NAMES
+from l20_sim.protocol import L20Command20, L20_JOINT_TO_SLOT, L20_Q16_NAMES
+
+
+OFFICIAL_JOINT_TO_SLOT = {
+    "thumb_joint0": 10,
+    "thumb_joint1": 5,
+    "thumb_joint2": 0,
+    "thumb_joint3": 15,
+    "index_joint0": 6,
+    "index_joint1": 1,
+    "index_joint2": 16,
+    "middle_joint0": 7,
+    "middle_joint1": 2,
+    "middle_joint2": 17,
+    "ring_joint0": 8,
+    "ring_joint1": 3,
+    "ring_joint2": 18,
+    "little_joint0": 9,
+    "little_joint1": 4,
+    "little_joint2": 19,
+}
 
 
 @pytest.mark.parametrize("hand", ["left", "right"])
@@ -13,14 +33,33 @@ def test_mapping_covers_exactly_sixteen_named_joints(hand):
     assert tuple(q16) == L20_Q16_NAMES
 
 
-def test_flexion_slot_zero_maps_full_urdf_range_in_reverse():
+def test_official_joint_to_slot_table_is_exact():
+    assert L20_JOINT_TO_SLOT == OFFICIAL_JOINT_TO_SLOT
+
+
+def test_slot_zero_maps_thumb_base_flexion_joint_in_reverse():
     model = validate_l20_model(urdf_path("right"))
     mapper = L20Mapper.for_hand("right", model)
     zero = mapper.to_q16(L20Command20.from_values([0] * 20))
     full = mapper.to_q16(L20Command20.from_values([255] * 20))
-    joint = model.joints["thumb_joint0"]
-    assert zero["thumb_joint0"] == pytest.approx(joint.upper)
-    assert full["thumb_joint0"] == pytest.approx(joint.lower)
+    joint = model.joints["thumb_joint2"]
+    assert zero["thumb_joint2"] == pytest.approx(joint.upper)
+    assert full["thumb_joint2"] == pytest.approx(joint.lower)
+
+
+@pytest.mark.parametrize("hand", ["left", "right"])
+def test_q16_uses_official_l20_joint_map(hand):
+    model = validate_l20_model(urdf_path(hand))
+    mapper = L20Mapper.for_hand(hand, model)
+    command = L20Command20.from_values([float(index * 11) for index in range(20)])
+    q16 = mapper.to_q16(command)
+    for name, slot in OFFICIAL_JOINT_TO_SLOT.items():
+        joint = model.revolute[name]
+        ratio = command.values[slot] / 255.0
+        if mapper.directions[slot] < 0:
+            ratio = 1.0 - ratio
+        expected = joint.lower + ratio * (joint.upper - joint.lower)
+        assert q16[name] == pytest.approx(expected)
 
 
 def test_abduction_direction_differs_between_left_and_right():
