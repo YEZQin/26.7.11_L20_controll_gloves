@@ -1,76 +1,69 @@
-# L20 平台验证记录
+# L20 MuJoCo 平台验证记录
 
-验证日期：2026-07-11  
-主机：Windows，Python 3.12.13，PyBullet 3.2.7（MSVC 本机编译）
+验证日期：2026-07-12
+环境：Windows，Python 3.12.13，MuJoCo 3.10.0，PyQt5 5.15.11 / Qt 5.15.2，pyqtgraph 0.14.0，PyBullet 3.2.7。
 
-## 上游数据核验
+## 官方资产
 
-- `linker-bot/linkerhand-sim` 固定提交：`539f03b2a96bd1456db0b5ff2abeee14326207d2`
-- `linker-bot/linkerhand-ros2-sdk` 固定提交：`5f4f36c660843f7fc26990348d49b402ed9fac48`
-- 左右手 2 个 URDF 和 54 个 STL 与固定提交中的源文件逐文件一致。
-- `data/official_presets.json` 中 18 个 L20 动作与 SDK
-  `gui_control/gui_control/config/constants.py` 的 L20 配置一致。
+- `linker-bot/linkerhand-sim`：`539f03b2a96bd1456db0b5ff2abeee14326207d2`。
+- `linker-bot/linkerhand-ros2-sdk`：`5f4f36c660843f7fc26990348d49b402ed9fac48`。
+- 左右手分别验证 26 个 URDF joint、21 个 revolute、5 个 mimic、16 个独立自由度、27 个 STL 和 21 个 MuJoCo 位置执行器。
+- URDF 和 MJCF 的模型名称、关节名称和上下限已交叉验证。
+- 官方 MJCF 保持字节不变；mesh 通过 MuJoCo 内存资产表加载，避免重复保存 STL。
 
-## 源码环境测试
+## 根因复现与修正
+
+旧 PyBullet 全自碰撞模式实测最大内部接触力约 `1.03e8 N`，关节速度达到 `100 rad/s`。关闭全自碰撞后静态目标误差降至约 `1.7e-10 rad`。
+
+官方 MJCF 原始接触设置中，`base_link` 与手指安装根部相交，实测内部接触力约 `2.1e7 N`。运行时仅关闭 `base_link` 的内部碰撞掩码后，静态左右手 q16 RMS 误差约 `0.00061 rad`，稳定速度接近零。官方 XML 和 STL 几何没有修改。
+
+同时修正了官方槽位映射，例如槽 10 → `thumb_joint0`、槽 5 → `thumb_joint1`、槽 0 → `thumb_joint2`。
+
+## 自动化测试
 
 命令：
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest -q --basetemp=.test-tmp-final
+.\.venv\Scripts\python.exe -m pytest -q
 ```
 
-最终结果：`70 passed in 6.19s`，0 失败。
+结果：`99 passed in 15.07s`，0 失败。覆盖协议映射、URDF/MJCF 资产、左右手 MuJoCo 稳定性、动态限位、PyBullet 回归、CSV、日志、轨迹窗口队列、CLI 和硬件禁用边界。
 
-覆盖内容包括：
+## 左右手完整轨迹
 
-- 20 槽输入、保留槽、NaN/Infinity 和限幅；
-- 固定 SHA-256 的官方 URDF 内容、精确拓扑、关节限位、mesh 和 mimic；
-- 左右手映射、逆映射和 mimic 展开；
-- 官方动作、CSV、minimum-jerk、循环和首帧安全限速；
-- PyBullet 双手加载、测量状态、运动和急停；
-- 暂停/急停逐帧日志和 GUI 状态文本；
-- CLI 模型验证、样例生成和双手冒烟。
-
-## 双手仿真
+命令：
 
 ```powershell
-.\.venv\Scripts\python.exe -m l20_sim validate --hand both
-.\.venv\Scripts\python.exe -m l20_sim smoke --hand left --csv data\sample_open_fist.csv --frames 240
-.\.venv\Scripts\python.exe -m l20_sim smoke --hand right --csv data\sample_open_fist.csv --frames 240
+.\.venv\Scripts\python.exe -m l20_sim smoke --hand left --csv data\sample_open_fist.csv --frames 2500 --log data\logs\mujoco-left-verification.jsonl
+.\.venv\Scripts\python.exe -m l20_sim smoke --hand right --csv data\sample_open_fist.csv --frames 2500 --log data\logs\mujoco-right-verification.jsonl
 ```
 
-观察结果：
+两次运行均完成 2500 帧、5.0000 秒，退出码为 0。最后 250 帧结果：
 
-- 左右手均为 26 joint、21 revolute、5 mimic、16 independent、27 个唯一 mesh；
-- 左右手分别完成 240 帧、1.0000 秒 PyBullet DIRECT 仿真；
-- 命令正常退出，退出码为 0。
+| 手 | 最大绝对速度 | 最大 q16 RMS 误差 | 全部 settled | 最大软限位容差 |
+|---|---:|---:|---|---:|
+| 左手 | `1.3686e-05 rad/s` | `0.00060878 rad` | 是 | `0.00080299 rad` |
+| 右手 | `1.3686e-05 rad/s` | `0.00061304 rad` | 是 | `0.00086435 rad` |
 
-## wheel 安装验证
+两侧均低于验收阈值 `0.1 rad/s`、`0.02 rad` 和 MuJoCo 求解器 `0.001 rad` 动态限位容差；所有记录值均为有限数。
 
-构建 `l20_sim_platform-0.1.0-py3-none-any.whl`，安装到独立 `.wheel-venv`，
-然后把工作目录切换到 `D:\yezq`（源码仓库之外）执行：
+## 双窗口 GUI
+
+命令：
 
 ```powershell
-python -m l20_sim validate --hand both
-python -m l20_sim smoke --hand left --frames 60
-python -m l20_sim smoke --hand right --frames 60
+.\.venv\Scripts\python.exe -m l20_sim run --hand right --csv data\sample_open_fist.csv --frames 600
 ```
 
-结果：安装包能够从虚拟环境的 `share/l20_sim_platform` 查找模型、配置和数据；
-左右手验证与仿真均成功，退出码为 0。
+结果：MuJoCo 模型窗口和四组原始数据点线窗口成功启动；运行 600 帧、1.2000 秒后正常退出，退出码为 0；检查未发现遗留的 `l20-trajectory-window` Python 进程。
 
-## GUI 可视化验证
+## 安装脚本与 wheel
 
-```powershell
-.\.venv\Scripts\python.exe -m l20_sim run --hand right --csv data\sample_open_fist.csv --loop --frames 120
-.\.venv\Scripts\python.exe -m l20_sim run --hand left --preset OK --frames 120
-```
+`scripts/setup_windows.ps1` 在现有 `.venv` 中重新执行成功，依次完成依赖安装、左右手资产验证和各 120 帧 MuJoCo 冒烟测试，退出码为 0。
 
-结果：NVIDIA RTX 3050/OpenGL 4.6 渲染器成功创建窗口；左右手各运行 120 帧、
-0.5000 秒后正常关闭，退出码为 0。两份 JSONL 日志各包含 120 帧。
+构建得到 `l20_sim_platform-0.1.0-py3-none-any.whl`（13,490,237 字节）。检查确认 wheel 同时包含左右手 MJCF、URDF 和 STL。将 wheel 安装到隔离目标目录、把工作目录切换到源码仓库之外后，左右手 `validate` 和右手 60 帧 MuJoCo smoke 均成功，证明正常运行不依赖源码目录。
 
-## 环境说明
+## 环境边界
 
-当前主机没有已安装的 WSL Linux 发行版，因此没有伪造 WSL 验证结果。Linux 推荐
-Ubuntu 22.04 + Python 3.10/3.11，这两个版本可以直接安装 PyPI 的 Linux wheel。
-Windows 的 PyBullet 3.2.7 没有官方 wheel，本项目已在 Visual Studio 2022 下成功编译。
+- 本阶段未连接 CAN、RS485、ROS2 Topic 或真机。
+- 当前主机未安装 WSL Linux 发行版，因此没有声称完成 Linux GUI 实测。

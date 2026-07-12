@@ -15,15 +15,16 @@ if (Test-Path ".venv\Scripts\python.exe") {
     $VenvPython = ".venv\Scripts\python.exe"
 }
 
-New-Item -ItemType Directory -Force ".build-tmp", ".pip-cache" | Out-Null
-$env:TEMP = (Resolve-Path ".build-tmp").Path
+$SessionTemp = Join-Path $ProjectRoot (".build-tmp-{0}" -f [guid]::NewGuid().ToString("N"))
+New-Item -ItemType Directory -Force $SessionTemp | Out-Null
+$env:TEMP = (Resolve-Path $SessionTemp).Path
 $env:TMP = $env:TEMP
-$env:PIP_CACHE_DIR = (Resolve-Path ".pip-cache").Path
+$env:PIP_CACHE_DIR = Join-Path $SessionTemp "pip-cache"
+New-Item -ItemType Directory -Force $env:PIP_CACHE_DIR | Out-Null
 
 & $VenvPython -m pip install --disable-pip-version-check -e ".[dev]"
 & $VenvPython -m l20_sim validate --hand both
-& $VenvPython -m l20_sim smoke --hand left --frames 30
-& $VenvPython -m l20_sim smoke --hand right --frames 30
+& $VenvPython -m l20_sim smoke --hand left --frames 120
+& $VenvPython -m l20_sim smoke --hand right --frames 120
 
 Write-Host "L20 platform setup and smoke verification completed successfully."
-

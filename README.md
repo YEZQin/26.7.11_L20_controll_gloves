@@ -1,152 +1,114 @@
-# LinkerHand L20 灵巧手仿真控制平台
+# LinkerHand L20 MuJoCo 仿真控制平台
 
-这是一个独立的 Python + PyBullet L20 仿真平台。它使用 LinkerHand 官方左右手
-URDF、STL mesh 和官方 20 槽动作数据，不需要 ROS2，也不会连接或发送 CAN 真机命令。
+这是一个基于 Python 和 MuJoCo 的灵心巧手 L20 仿真平台，默认同时显示：
 
-当前阶段提供：
+- 官方 L20 三维模型窗口；
+- 原始 20 槽动作数据点线轨迹窗口。
 
-- 左右手官方 L20 模型可视化；
-- 18 个官方动作与一份 `张开 → 握拳 → 张开` 连续 CSV 样例；
-- 20 槽 `0–255` 指令到 16 个独立弧度关节的转换；
-- 5 个 mimic 关节的显式控制；
-- CSV 循环播放、暂停、单步、速度倍率和急停；
-- 目标角、实际角、误差、接触和碰撞 JSONL 日志；
-- XML 模型验证和 PyBullet DIRECT 双手冒烟测试；
-- 不可发送命令的真机后端安全占位接口。
+平台使用官方 L20 左右手 URDF、MJCF 和 STL，支持官方动作、CSV 连续轨迹、目标/实际状态日志与无窗口稳定性验证。当前版本不会连接 CAN、RS485 或 ROS2 真机。
 
-## 当前目录直接运行
+## 快速运行
 
-本目录已经建立并验证了 `.venv`。在 PowerShell 中执行：
+在 PowerShell 中执行：
 
 ```powershell
 cd D:\yezq\26.7.11_L20_controll
-.\.venv\Scripts\python.exe -m pip install "setuptools>=68"
-.\.venv\Scripts\python.exe -m pip install --no-deps --no-build-isolation -e .
+.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
 .\.venv\Scripts\python.exe -m l20_sim validate --hand both
-.\.venv\Scripts\python.exe -m l20_sim smoke --hand left --frames 120
-.\.venv\Scripts\python.exe -m l20_sim smoke --hand right --frames 120
-```
-
-启动右手连续样例可视化：
-
-```powershell
 .\.venv\Scripts\python.exe -m l20_sim run --hand right --csv data\sample_open_fist.csv --loop
 ```
 
-启动左手官方动作：
+最后一条命令会打开 MuJoCo 模型窗口和四组点线轨迹窗口。轨迹窗口显示未经滤波的 SDK 原始值：
+
+- 槽 0–4：五指基部弯曲；
+- 槽 5–9：五指侧摆；
+- 槽 10：拇指旋转；
+- 槽 11–14：保留槽，灰色显示；
+- 槽 15–19：五指指尖弯曲。
+
+竖直游标与模型播放时间同步，圆点是当前目标，叉号是实际关节反馈换算值。
+
+## 常用命令
 
 ```powershell
+# 验证左右手 URDF、MJCF、21 个执行器和 27 个 mesh
+.\.venv\Scripts\python.exe -m l20_sim validate --hand both
+
+# 无窗口稳定性检查
+.\.venv\Scripts\python.exe -m l20_sim smoke --hand left --frames 120
+.\.venv\Scripts\python.exe -m l20_sim smoke --hand right --csv data\sample_open_fist.csv --frames 2500
+
+# 播放静态官方手势
 .\.venv\Scripts\python.exe -m l20_sim run --hand left --preset OK
-```
 
-可先查看所有官方动作名称：
+# 只打开模型，不打开轨迹窗口
+.\.venv\Scripts\python.exe -m l20_sim run --hand right --preset 张开 --no-trajectory-window
 
-```powershell
+# 显式使用兼容的 PyBullet 后端
+.\.venv\Scripts\python.exe -m l20_sim smoke --backend pybullet --hand right --frames 120
+
+# 查看全部官方手势
 .\.venv\Scripts\python.exe -m l20_sim list-presets
 ```
 
-可视化窗口快捷键：
+模型窗口快捷键：
 
 | 按键 | 功能 |
 |---|---|
-| `Space` | 暂停或继续 |
+| `Space` | 暂停/继续 |
 | `.` | 暂停时单步 |
 | `L` | 开关循环播放 |
-| `+` / `-` | 调整到 `0.1×–4.0×` |
-| `E` | 急停，保持测量姿态并冻结物理推进 |
+| `+` / `-` | 调整 0.1×–4.0× 播放速度 |
+| `E` | 急停并保持测量姿态 |
 | `Q` | 安全退出 |
 
-GUI 运行默认在 `data/logs/` 写入逐帧 JSONL 日志。
+关闭 MuJoCo 模型窗口也会结束主程序；退出时轨迹子进程会同步关闭。GUI 运行日志默认写入 `data/logs/`。
 
-## 在新的 Windows 环境安装
+## 首次安装
 
-支持 Python 3.10–3.12。PyBullet 3.2.7 没有官方 Windows wheel，因此首次安装会使用
-MSVC 源码编译，通常需要数分钟。请先安装 Visual Studio 2022 Community 或 Build Tools，
-并包含“使用 C++ 的桌面开发”。然后运行：
+支持 Python 3.10–3.12。Windows 可直接运行：
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\setup_windows.ps1 -PythonPath "C:\path\to\python.exe"
 ```
 
-脚本会建立 `.venv`、把构建临时文件限制在项目目录、安装依赖并自动验证左右手。
-不要使用 Python 3.13；该版本不在本次验证范围内。
+主要锁定依赖：MuJoCo 3.10.0、PyQt5 5.15.11、pyqtgraph 0.14.0、PyBullet 3.2.7、pytest 8.4.1。
 
-## Ubuntu / WSL
+## 模型与控制链
 
-Linux 下建议 Ubuntu 22.04 + Python 3.10 或 Python 3.11；PyPI 对这两个版本提供
-PyBullet wheel，无需本地编译：
-
-```bash
-python3.10 -m venv .venv
-source .venv/bin/activate
-python -m pip install -e '.[dev]'
-python -m l20_sim validate --hand both
-python -m l20_sim smoke --hand left --frames 120
-python -m l20_sim smoke --hand right --frames 120
-python -m l20_sim run --hand right --csv data/sample_open_fist.csv --loop
-```
-
-当前 Windows 主机经检查尚未安装 WSL Linux 发行版，因此本次实际交叉验证使用了
-Windows 原生 Python 3.12 + Visual Studio 2022 编译的 PyBullet。
-
-## CLI
+数据链路为：
 
 ```text
-python -m l20_sim validate --hand {left,right,both}
-python -m l20_sim generate-sample [--output FILE]
-python -m l20_sim list-presets
-python -m l20_sim smoke --hand {left,right} [--preset NAME | --csv FILE] [--frames N]
-python -m l20_sim run --hand {left,right} [--preset NAME | --csv FILE] [--loop] [--speed X]
+官方预设 / CSV
+  -> L20 command20（0..255，保留槽 11..14）
+  -> 官方 L20_JOINT_MAP
+  -> 16 个独立关节 q16
+  -> URDF mimic 展开为 21 个关节 q21
+  -> MuJoCo 具名位置执行器
+  -> 实际位置、速度、接触和稳定性日志
 ```
 
-`smoke` 使用 PyBullet DIRECT 模式，不打开窗口，适合安装验证。`run` 使用相同的加载、
-映射和控制链路，只把连接模式切换为 GUI。
+运行时使用官方配套 MJCF；URDF 用于交叉验证关节拓扑、限位和 5 个 mimic 关系。程序不会依赖固定的 MuJoCo 数字关节索引。
 
-## 数据链路
+抖动修正包括：修复官方 20 槽映射、禁用与手指安装根部相交的 `base_link` 内部碰撞、使用 `dof_damping=0.8`、收紧 MuJoCo 关节限位约束，并保留输入变化率限制。
 
-```text
-PresetSource / CsvSource
-        ↓
-L20Command20（20 槽，0–255，11–14 强制为 255）
-        ↓
-CommandRateLimiter
-        ↓
-L20Mapper → q16（16 个独立弧度关节）
-        ↓
-URDF mimic 展开 → q21（21 个 revolute 目标）
-        ↓
-PyBulletBackend（按关节名称查找，不使用固定索引）
-        ↓
-实际关节状态、误差、接触与日志
-```
+## 官方来源
 
-## 官方数据来源
-
-- 模型与 mesh：<https://github.com/linker-bot/linkerhand-sim>，固定提交
-  `539f03b2a96bd1456db0b5ff2abeee14326207d2`。
-- 协议与动作：<https://github.com/linker-bot/linkerhand-ros2-sdk>，固定提交
-  `5f4f36c660843f7fc26990348d49b402ed9fac48`。
-- 详细路径、获取日期和许可证见 `assets/UPSTREAM.md` 与 `LICENSES/`。
-
-`data/sample_open_fist.csv` 是由官方“张开”和“握拳”20 槽数据以 100 Hz、
-minimum-jerk 插值生成的 4 秒样例，共 401 帧。它不是其他机械手的近似数据，因此可以
-直接复用同一 `command20` 协议迁移到未来 L20 真机后端。
+- 协议、动作和真机接口：[linkerhand-ros2-sdk](https://github.com/linker-bot/linkerhand-ros2-sdk)，固定提交 `5f4f36c660843f7fc26990348d49b402ed9fac48`。
+- URDF、MJCF、mesh 和仿真映射：[linkerhand-sim](https://github.com/linker-bot/linkerhand-sim)，固定提交 `539f03b2a96bd1456db0b5ff2abeee14326207d2`。
+- 精确文件路径和 SHA-256 见 `assets/UPSTREAM.md`。
 
 ## 真机接口边界
 
-`HandBackend` 定义了加载、发送目标、推进、读取状态和关闭接口。当前
-`DisabledHardwareBackend` 对任何加载或发送操作都会抛出明确的
-`NotImplementedError`，不会访问 CAN。后续真机适配器应实现同一接口并复用现有的
-协议、映射、安全限幅和日志模块；首次真机测试仍必须执行单关节、单指、全手的分级验证。
+`DisabledHardwareBackend` 会拒绝所有加载和发送操作。后续接入 L20 真机时，应新增独立 ROS2/SDK 适配器并复用当前 `command20`、限位、变化率限制和日志链路；不要在 MuJoCo 后端中直接加入 CAN 调用。
 
 ## 开发验证
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -q
 .\.venv\Scripts\python.exe -m l20_sim validate --hand both
-.\.venv\Scripts\python.exe -m l20_sim generate-sample
-.\.venv\Scripts\python.exe -m l20_sim smoke --hand left --frames 120
-.\.venv\Scripts\python.exe -m l20_sim smoke --hand right --frames 120
+.\.venv\Scripts\python.exe -m l20_sim smoke --hand left --csv data\sample_open_fist.csv --frames 2500
+.\.venv\Scripts\python.exe -m l20_sim smoke --hand right --csv data\sample_open_fist.csv --frames 2500
 ```
 
-完整实测结果记录在 `docs/verification.md`。
+本机实测结果见 `docs/verification.md`。
