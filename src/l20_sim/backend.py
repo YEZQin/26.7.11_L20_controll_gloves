@@ -36,6 +36,8 @@ class HandBackend(Protocol):
 
 
 class PyBulletBackend:
+    backend_name = "pybullet"
+
     def __init__(
         self,
         hand: str,
@@ -251,6 +253,7 @@ class DisabledHardwareBackend:
     """A safety boundary that cannot contact real hardware in this phase."""
 
     _MESSAGE = "hardware output is disabled in this simulation-only release"
+    backend_name = "hardware-disabled"
 
     def load(self) -> None:
         raise NotImplementedError(self._MESSAGE)

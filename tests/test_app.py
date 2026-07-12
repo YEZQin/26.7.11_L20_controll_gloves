@@ -10,6 +10,7 @@ from l20_sim.recorder import FrameRecorder
 
 
 class CountingBackend:
+    backend_name = "counting"
     time_step = 1.0 / 240.0
 
     def __init__(self, keys_by_poll=None):
@@ -46,12 +47,14 @@ class CountingBackend:
         self.closed = True
 
 
-def make_app(backend):
+def make_app(backend, *, recorder=None):
     model = validate_l20_model(urdf_path("right"))
     mapper = L20Mapper.for_hand("right", model)
     source = StaticSource(PresetSource().motion_sample("张开"))
     safe = PresetSource().get("张开")
-    return SimulationApp(mapper, source, backend, safe_command=safe, real_time=False)
+    return SimulationApp(
+        mapper, source, backend, safe_command=safe, recorder=recorder, real_time=False
+    )
 
 
 def test_finite_application_run_closes_backend():
@@ -114,3 +117,17 @@ def test_paused_frames_are_logged_and_status_is_visible(tmp_path):
     assert len(lines) == 3
     assert all(json.loads(line)["paused"] for line in lines)
     assert any("PAUSED" in status for status in backend.status_texts)
+
+
+def test_frame_record_contains_backend_targets_and_stability(tmp_path):
+    backend = CountingBackend()
+    path = tmp_path / "frames.jsonl"
+    app = make_app(backend, recorder=FrameRecorder(path))
+    app.run(max_frames=2)
+    row = json.loads(path.read_text(encoding="utf-8").splitlines()[-1])
+    assert row["backend"] == "counting"
+    assert set(row["q21_target"]) == set(app.mapper.model.revolute)
+    assert row["q21_velocity"] == {}
+    assert isinstance(row["max_abs_velocity"], float)
+    assert isinstance(row["tracking_rms_error"], float)
+    assert isinstance(row["settled"], bool)

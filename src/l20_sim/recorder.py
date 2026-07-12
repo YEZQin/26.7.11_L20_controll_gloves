@@ -14,11 +14,17 @@ class FrameRecord:
     simulation_time: float
     source: str
     gesture_name: str
+    backend: str
     command20: list[float]
     q16_target: dict[str, float]
+    q21_target: dict[str, float]
     q16_actual: dict[str, float]
     q21_actual: dict[str, float]
+    q21_velocity: dict[str, float]
     position_error: dict[str, float]
+    max_abs_velocity: float
+    tracking_rms_error: float
+    settled: bool
     contact_points: list[dict[str, float | int]]
     collision_count: int
     paused: bool
