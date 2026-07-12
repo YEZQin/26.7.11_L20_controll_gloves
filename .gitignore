@@ -19,4 +19,6 @@ build/
 dist/
 data/logs/
 *.jsonl
+!data/glove_sample.jsonl
+!data/tactile_sample.jsonl
 .upstream/
