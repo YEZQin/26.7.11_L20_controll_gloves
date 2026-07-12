@@ -1,0 +1,102 @@
+"""Single-writer source arbitration and fail-safe teleoperation watchdog."""
+
+from __future__ import annotations
+
+from .frames import ControlDecision, ControlMode, SafetyEvent, SourceFrame
+from .protocol import OfficialCommand20
+
+
+class ControlArbiter:
+    def __init__(
+        self,
+        initial_command: OfficialCommand20,
+        *,
+        watchdog_seconds: float = 0.150,
+        rate_hz: float = 30.0,
+    ) -> None:
+        if watchdog_seconds <= 0 or rate_hz <= 0:
+            raise ValueError("watchdog_seconds and rate_hz must be positive")
+        self.watchdog_seconds = float(watchdog_seconds)
+        self.period = 1.0 / float(rate_hz)
+        self.mode = ControlMode.MANUAL
+        self.armed = False
+        self.hold = False
+        self.estopped = False
+        self.last_command = initial_command
+        self.last_frame_at: float | None = None
+        self.last_emitted_at: float | None = None
+        self.pending = True
+        self._last_source_state: dict[str, tuple[int, float]] = {}
+
+    def select_mode(self, mode: ControlMode, *, now: float) -> None:
+        self.mode = ControlMode(mode)
+        self.armed = False
+        self.hold = False
+        self.last_frame_at = now
+        self.pending = True
+
+    def arm(self, *, now: float) -> None:
+        if self.estopped:
+            raise RuntimeError("cannot arm while emergency stop is active")
+        self.armed = True
+        self.hold = False
+        self.last_frame_at = now
+
+    def handle(self, event: SafetyEvent, *, now: float) -> None:
+        event = SafetyEvent(event)
+        if event is SafetyEvent.ESTOP:
+            self.estopped = True
+            self.armed = False
+            self.hold = True
+        elif event is SafetyEvent.RESET_ESTOP:
+            self.estopped = False
+            self.armed = False
+            self.hold = True
+        elif event is SafetyEvent.HOLD:
+            self.hold = True
+        elif event is SafetyEvent.RESUME:
+            if not self.estopped:
+                self.hold = False
+        elif event is SafetyEvent.DISARM:
+            self.armed = False
+            self.hold = True
+        self.last_frame_at = now
+
+    def ingest(self, frame: SourceFrame) -> bool:
+        if self.estopped or frame.source != self.mode.value:
+            return False
+        if self.mode in {ControlMode.GLOVE, ControlMode.ROS2} and not self.armed:
+            return False
+        previous = self._last_source_state.get(frame.source)
+        if previous is not None and (frame.sequence <= previous[0] or frame.timestamp <= previous[1]):
+            return False
+        self._last_source_state[frame.source] = (frame.sequence, frame.timestamp)
+        self.last_frame_at = frame.timestamp
+        self.last_command = frame.command
+        self.pending = True
+        self.hold = False
+        return True
+
+    def tick(self, now: float) -> ControlDecision:
+        if (
+            not self.estopped
+            and self.mode in {ControlMode.GLOVE, ControlMode.ROS2}
+            and self.armed
+            and self.last_frame_at is not None
+            and now - self.last_frame_at > self.watchdog_seconds
+        ):
+            self.armed = False
+            self.hold = True
+        can_emit = self.last_emitted_at is None or now - self.last_emitted_at + 1e-12 >= self.period
+        emit = self.pending and can_emit and not self.estopped and not self.hold
+        if emit:
+            self.pending = False
+            self.last_emitted_at = now
+        return ControlDecision(
+            command=self.last_command,
+            emit=emit,
+            hold=self.hold or self.estopped,
+            estopped=self.estopped,
+            armed=self.armed,
+            mode=self.mode,
+        )

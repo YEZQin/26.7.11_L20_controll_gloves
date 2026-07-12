@@ -1,0 +1,55 @@
+"""Typed messages shared by official L20 input, runtime and dashboard layers."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from enum import Enum
+import math
+
+from .protocol import OfficialCommand20
+
+
+class ControlMode(str, Enum):
+    MANUAL = "manual"
+    PRESET = "preset"
+    CSV = "csv"
+    GLOVE = "glove"
+    ROS2 = "ros2"
+
+
+class SafetyEvent(str, Enum):
+    ESTOP = "estop"
+    RESET_ESTOP = "reset_estop"
+    HOLD = "hold"
+    RESUME = "resume"
+    DISARM = "disarm"
+
+
+@dataclass(frozen=True, slots=True)
+class SourceFrame:
+    timestamp: float
+    sequence: int
+    source: str
+    hand: str
+    command: OfficialCommand20
+
+    def __post_init__(self) -> None:
+        if not math.isfinite(self.timestamp):
+            raise ValueError("source timestamp must be finite")
+        if self.sequence < 0:
+            raise ValueError("source sequence must be non-negative")
+        if self.hand not in {"left", "right"}:
+            raise ValueError("source hand must be left or right")
+        if not self.source:
+            raise ValueError("source name is required")
+
+
+@dataclass(frozen=True, slots=True)
+class ControlDecision:
+    command: OfficialCommand20
+    emit: bool
+    hold: bool
+    estopped: bool
+    armed: bool
+    mode: ControlMode
+
