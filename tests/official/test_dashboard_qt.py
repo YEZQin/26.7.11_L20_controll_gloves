@@ -54,3 +54,13 @@ def test_slider_change_coalesces_to_latest_command() -> None:
     assert command.values[0] == 20
     window.close()
     application.processEvents()
+
+
+def test_empty_snapshot_queue_does_not_close_dashboard() -> None:
+    application = app()
+    window = ControlStationWindow(queues(), DashboardState.initial("right"))
+    window.show()
+    application.processEvents()
+    window._consume_snapshots()
+    assert window.isVisible()
+    window.close()

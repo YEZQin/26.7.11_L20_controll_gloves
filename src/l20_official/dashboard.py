@@ -176,14 +176,20 @@ class ControlStationWindow(QtWidgets.QMainWindow):
             self.trajectory_curves[slot].setData(tuple(self.trajectory_times), tuple(self.trajectory_history[slot]))
 
     def _consume_snapshots(self) -> None:
-        latest: object | None = None
+        missing = object()
+        latest: object = missing
         while True:
             try:
                 latest = self.queues.snapshots.get_nowait()
             except Empty:
                 break
+        if latest is missing:
+            return
         if isinstance(latest, TactileFrame):
             self.update_tactile(latest)
+        elif latest is None:
+            self.close()
+            QtWidgets.QApplication.instance().quit()
 
 
 def run_dashboard(queues: DashboardQueues, state: DashboardState) -> int:
