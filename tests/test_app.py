@@ -47,13 +47,14 @@ class CountingBackend:
         self.closed = True
 
 
-def make_app(backend, *, recorder=None):
+def make_app(backend, *, recorder=None, frame_sink=None):
     model = validate_l20_model(urdf_path("right"))
     mapper = L20Mapper.for_hand("right", model)
     source = StaticSource(PresetSource().motion_sample("张开"))
     safe = PresetSource().get("张开")
     return SimulationApp(
-        mapper, source, backend, safe_command=safe, recorder=recorder, real_time=False
+        mapper, source, backend, safe_command=safe, recorder=recorder,
+        frame_sink=frame_sink, real_time=False
     )
 
 
@@ -131,3 +132,14 @@ def test_frame_record_contains_backend_targets_and_stability(tmp_path):
     assert isinstance(row["max_abs_velocity"], float)
     assert isinstance(row["tracking_rms_error"], float)
     assert isinstance(row["settled"], bool)
+
+
+def test_frame_sink_receives_backend_independent_snapshots():
+    snapshots = []
+    app = make_app(CountingBackend(), frame_sink=snapshots.append)
+    app.run(max_frames=2)
+    assert len(snapshots) == 2
+    assert snapshots[-1].playback_time > snapshots[0].playback_time
+    assert len(snapshots[-1].command20) == 20
+    assert set(snapshots[-1].q21_target) == set(app.mapper.model.revolute)
+    assert snapshots[-1].actual_command20 is None
