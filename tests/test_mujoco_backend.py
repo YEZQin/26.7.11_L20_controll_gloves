@@ -6,7 +6,8 @@ from l20_sim.mapping import L20Mapper
 from l20_sim.model import validate_l20_model
 from l20_sim.mujoco_backend import MujocoBackend
 from l20_sim.paths import urdf_path
-from l20_sim.sources import PresetSource
+from l20_sim.sources import CsvSource, PresetSource
+from l20_sim.trajectory import CommandRateLimiter
 
 
 def backend_and_pose(hand: str, preset: str = "张开"):
@@ -102,3 +103,36 @@ def test_key_callback_preserves_existing_application_controls():
     for key in (ord(" "), ord("."), ord("L"), ord("+"), ord("-"), ord("E"), ord("Q")):
         backend.key_callback(key)
     assert backend.poll_keys() == {"space", ".", "l", "+", "-", "e", "q"}
+
+
+def test_dynamic_trajectory_stays_within_mujoco_solver_limit_tolerance():
+    hand = "left"
+    backend, _, model = backend_and_pose(hand)
+    mapper = L20Mapper.for_hand(hand, model)
+    source = CsvSource("data/sample_open_fist.csv")
+    limiter = CommandRateLimiter(600.0)
+    limiter.reset(PresetSource().get("\u5f20\u5f00"))
+    maximum_violation = 0.0
+    backend.load()
+    try:
+        for frame in range(2500):
+            command = limiter.apply(
+                source.sample(frame * backend.time_step).command, backend.time_step
+            )
+            backend.command(mapper.expand_mimics(mapper.to_q16(command)))
+            backend.step()
+            state = backend.get_state()
+            maximum_violation = max(
+                maximum_violation,
+                max(
+                    max(
+                        model.revolute[name].lower - value,
+                        value - model.revolute[name].upper,
+                        0.0,
+                    )
+                    for name, value in state.positions.items()
+                ),
+            )
+        assert maximum_violation < 0.001
+    finally:
+        backend.shutdown()

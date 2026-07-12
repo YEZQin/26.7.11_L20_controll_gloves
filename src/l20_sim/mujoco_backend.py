@@ -67,6 +67,7 @@ class MujocoBackend:
                 assets=self._mesh_assets(xml_path),
             )
             self.model.dof_damping[:] = 0.8
+            self.model.jnt_solref[:, 0] = 0.002
             self.data = mujoco.MjData(self.model)
             self.time_step = float(self.model.opt.timestep)
             for geom_id in range(int(self.model.ngeom)):
