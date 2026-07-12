@@ -6,6 +6,26 @@ from .frames import ControlDecision, ControlMode, SafetyEvent, SourceFrame
 from .protocol import OfficialCommand20
 
 
+class CommandSmoother:
+    """Bound raw-command velocity so MuJoCo never receives step discontinuities."""
+
+    def __init__(self, initial: OfficialCommand20, *, max_delta_per_second: float = 600.0) -> None:
+        if max_delta_per_second <= 0:
+            raise ValueError("max_delta_per_second must be positive")
+        self.previous = initial
+        self.max_delta_per_second = float(max_delta_per_second)
+
+    def apply(self, target: OfficialCommand20, *, dt: float) -> OfficialCommand20:
+        if dt <= 0:
+            raise ValueError("smoother dt must be positive")
+        maximum = self.max_delta_per_second * dt
+        values = []
+        for previous, wanted in zip(self.previous.values, target.values, strict=True):
+            values.append(previous + min(maximum, max(-maximum, wanted - previous)))
+        self.previous = OfficialCommand20.from_values(values)
+        return self.previous
+
+
 class ControlArbiter:
     def __init__(
         self,
@@ -44,6 +64,9 @@ class ControlArbiter:
 
     def handle(self, event: SafetyEvent, *, now: float) -> None:
         event = SafetyEvent(event)
+        if event is SafetyEvent.ARM:
+            self.arm(now=now)
+            return
         if event is SafetyEvent.ESTOP:
             self.estopped = True
             self.armed = False

@@ -1,4 +1,24 @@
-# LinkerHand L20 MuJoCo 仿真控制平台
+# 官方 L20 遥操与传感 GUI（新分支）
+
+本分支新增 `l20_official` 平台：使用官方 L20 URDF/MJCF、SDK 20 槽协议、MuJoCo 模型窗口、四页 Qt 控制站、五指 `12×6` 触觉图、原始轨迹、UDP 数据手套输入和可选 ROS2 输入。旧的 `l20_sim` 代码与命令完整保留。
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\setup_windows.ps1
+.\.venv\Scripts\python.exe -m l20_official validate --hand both
+.\.venv\Scripts\python.exe -m l20_official gui --hand right
+```
+
+同时回放手部与触觉样例：
+
+```powershell
+.\.venv\Scripts\python.exe -m l20_official gui --hand right --input replay --replay-path data\glove_sample.jsonl --tactile replay --tactile-replay-path data\tactile_sample.jsonl --frames 600
+```
+
+简洁完整说明见 [`docs/official-l20-teleop-usage.md`](docs/official-l20-teleop-usage.md)。平台没有 CAN、RS485、EtherCAT 或真机输出开关；GUI 顶部始终显示 `HARDWARE OUTPUT DISABLED`。
+
+---
+
+# LinkerHand L20 MuJoCo 仿真控制平台（保留版本）
 
 这是一个基于 Python 和 MuJoCo 的灵心巧手 L20 仿真平台，默认同时显示：
 

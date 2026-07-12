@@ -9,6 +9,8 @@ from PyQt5 import QtWidgets
 
 from l20_official.dashboard import ControlStationWindow, DashboardQueues
 from l20_official.dashboard_model import DashboardState
+from l20_official.frames import RuntimeSnapshot
+from l20_official.protocol import OfficialCommand20
 
 
 def app() -> QtWidgets.QApplication:
@@ -64,3 +66,14 @@ def test_empty_snapshot_queue_does_not_close_dashboard() -> None:
     window._consume_snapshots()
     assert window.isVisible()
     window.close()
+
+
+def test_runtime_snapshot_updates_raw_trajectory() -> None:
+    application = app()
+    channel = queues()
+    window = ControlStationWindow(channel, DashboardState.initial("right"))
+    channel.snapshots.put(RuntimeSnapshot(0.25, OfficialCommand20.from_values([20] * 20), None))
+    window._consume_snapshots()
+    assert tuple(window.trajectory_history[0]) == (20.0,)
+    window.close()
+    application.processEvents()

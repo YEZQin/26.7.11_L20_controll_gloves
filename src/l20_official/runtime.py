@@ -8,17 +8,18 @@ from queue import Empty, Full
 import socket
 import time
 from typing import Any, Callable
+from pathlib import Path
 
 import numpy as np
 
 from l20_sim.mujoco_backend import MujocoBackend
 
-from .arbitration import ControlArbiter
+from .arbitration import CommandSmoother, ControlArbiter
 from .dashboard_model import DashboardState
-from .frames import ControlMode, SafetyEvent, SourceFrame
-from .glove import GloveRetargeter, UdpGloveReceiver
+from .frames import ControlMode, RuntimeSnapshot, SafetyEvent, SourceFrame
+from .glove import GloveReplay, GloveRetargeter, UdpGloveReceiver
 from .protocol import OfficialCommand20, OfficialL20Mapper
-from .tactile import ContactSample, SimulatedTactileSource, TactileFrame
+from .tactile import ContactSample, SimulatedTactileSource, TactileFrame, TactileReplay
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,6 +31,8 @@ class RuntimeConfig:
     tactile: str = "simulated"
     glove_host: str = "127.0.0.1"
     glove_port: int = 15020
+    replay_path: Path | None = None
+    tactile_replay_path: Path | None = None
     real_time: bool = False
 
     def __post_init__(self) -> None:
@@ -41,6 +44,10 @@ class RuntimeConfig:
             raise ValueError("tactile must be simulated, replay or ros2")
         if not 0 <= self.glove_port <= 65535:
             raise ValueError("glove_port must be 0..65535")
+        if self.input == "replay" and self.replay_path is None:
+            raise ValueError("replay input requires replay_path")
+        if self.tactile == "replay" and self.tactile_replay_path is None:
+            raise ValueError("replay tactile requires tactile_replay_path")
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,6 +107,7 @@ class OfficialRuntime:
         self.mapper = OfficialL20Mapper.for_hand(config.hand)
         self.safe_command = OfficialCommand20.from_values([255] * 20)
         self.arbiter = ControlArbiter(self.safe_command)
+        self.smoother = CommandSmoother(self.safe_command, max_delta_per_second=600.0)
         mode = {
             "manual": ControlMode.MANUAL,
             "glove": ControlMode.GLOVE,
@@ -117,6 +125,9 @@ class OfficialRuntime:
         self.glove_receiver: UdpGloveReceiver | None = None
         self.glove_retargeter = GloveRetargeter()
         self.sequence = 0
+        self.replay = iter(GloveReplay(config.replay_path)) if config.replay_path else None
+        self.tactile_replay = iter(TactileReplay(config.tactile_replay_path)) if config.tactile_replay_path else None
+        self.last_tactile: TactileFrame | None = None
 
     def _start_dashboard(self) -> None:
         if not self.config.gui:
@@ -160,6 +171,18 @@ class OfficialRuntime:
             return
         command = self.glove_retargeter.map(raw)
         self.arbiter.ingest(SourceFrame(now, raw.sequence, "glove", raw.hand, command))
+
+    def _poll_replay(self, now: float) -> None:
+        if self.replay is None:
+            return
+        try:
+            raw = next(self.replay)
+        except StopIteration:
+            self.replay = None
+            return
+        self.sequence += 1
+        command = self.glove_retargeter.map(raw)
+        self.arbiter.ingest(SourceFrame(now, self.sequence, "csv", self.config.hand, command))
 
     def _contact_samples(self) -> list[ContactSample]:
         model, data = self.backend.model, self.backend.data
@@ -210,24 +233,48 @@ class OfficialRuntime:
         try:
             self.backend.load()
             while max_frames is None or frames < max_frames:
+                if self.dashboard_process is not None and not self.dashboard_process.is_alive():
+                    break
+                keys = self.backend.poll_keys()
+                if "q" in keys:
+                    break
+                if "e" in keys:
+                    self.arbiter.handle(SafetyEvent.ESTOP, now=final_time)
                 now = float(self.backend.data.time) if self.backend.data is not None else frames * self.backend.time_step
                 self._drain_events(now)
                 self._drain_manual(now)
                 self._poll_glove(now)
+                self._poll_replay(now)
                 last_decision = self.arbiter.tick(now)
                 if last_decision.estopped or last_decision.hold:
                     self.backend.hold()
-                elif last_decision.emit:
-                    self.backend.command(self.mapper.to_q21(last_decision.command))
+                else:
+                    smooth = self.smoother.apply(
+                        last_decision.command, dt=self.backend.time_step
+                    )
+                    self.backend.command(self.mapper.to_q21(smooth))
                 if not last_decision.estopped:
                     self.backend.step()
                 state = self.backend.get_state()
                 final_time = state.simulation_time
+                tactile: TactileFrame | None = None
                 if self.config.tactile == "simulated":
-                    tactile: TactileFrame = SimulatedTactileSource().project(
+                    tactile = SimulatedTactileSource().project(
                         self._contact_samples(), self.config.hand, final_time
                     )
-                    _publish_latest(self.queues.snapshots, tactile)
+                elif self.config.tactile == "replay":
+                    if self.tactile_replay is not None:
+                        try:
+                            self.last_tactile = next(self.tactile_replay)
+                        except StopIteration:
+                            self.tactile_replay = None
+                    tactile = self.last_tactile
+                if tactile is not None:
+                    self.last_tactile = tactile
+                _publish_latest(
+                    self.queues.snapshots,
+                    RuntimeSnapshot(final_time, last_decision.command, self.last_tactile),
+                )
                 frames += 1
                 if self.config.real_time:
                     time.sleep(self.backend.time_step)

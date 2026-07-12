@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum
 import math
+from typing import Any
 
 from .protocol import OfficialCommand20
 
@@ -18,6 +19,7 @@ class ControlMode(str, Enum):
 
 
 class SafetyEvent(str, Enum):
+    ARM = "arm"
     ESTOP = "estop"
     RESET_ESTOP = "reset_estop"
     HOLD = "hold"
@@ -53,3 +55,9 @@ class ControlDecision:
     armed: bool
     mode: ControlMode
 
+
+@dataclass(frozen=True, slots=True)
+class RuntimeSnapshot:
+    timestamp: float
+    command: OfficialCommand20
+    tactile: Any | None = None

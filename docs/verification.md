@@ -1,5 +1,16 @@
 # L20 MuJoCo 平台验证记录
 
+## 2026-07-12 官方遥操与传感 GUI 增量验证
+
+- 分支：`codex/official-l20-teleop-sensors`；旧 `src/l20_sim` 未修改。
+- 全量自动化：154 项（包含原 99 项回归）；最终耗时以本分支最新 `pytest` 输出为准。
+- 左右手：21 revolute、5 mimic、27 mesh；映射 `sdk_urdf`；硬件输出 false。
+- 左右手 20 槽在原始值 0、127.5、255 下均与 SDK 公式一致。
+- 30 Hz 限流、150 ms 看门狗、乱序丢弃、保持/解除武装、急停/复位均有测试。
+- 仿真步进前另以 `600 raw-unit/s` 斜率平滑目标，避免手指接收不连续阶跃造成高速晃动。
+- GUI 的 20 滑块、四页签、五热图、五波形、掌心不可用提示、原始轨迹与进程回收均通过 offscreen 测试。
+- Windows 已验证 MuJoCo 先于 Qt/OpenGL 延迟加载，避免 DLL 1114 启动失败。
+
 验证日期：2026-07-12
 环境：Windows，Python 3.12.13，MuJoCo 3.10.0，PyQt5 5.15.11 / Qt 5.15.2，pyqtgraph 0.14.0，PyBullet 3.2.7。
 

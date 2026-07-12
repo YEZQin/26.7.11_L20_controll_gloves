@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from l20_official.arbitration import ControlArbiter
+import pytest
+
+from l20_official.arbitration import CommandSmoother, ControlArbiter
 from l20_official.frames import ControlMode, SafetyEvent, SourceFrame
 from l20_official.protocol import OfficialCommand20
 
@@ -55,3 +57,21 @@ def test_rejects_reordered_frames_and_caps_output_at_30_hz() -> None:
     assert arbiter.ingest(frame("manual", 0.02, 3, 30))
     assert not arbiter.tick(0.02).emit
     assert arbiter.tick(1 / 30).emit
+
+
+def test_arm_event_reenables_glove_after_watchdog() -> None:
+    arbiter = ControlArbiter(command(255), watchdog_seconds=0.150)
+    arbiter.select_mode(ControlMode.GLOVE, now=0.0)
+    arbiter.handle(SafetyEvent.ARM, now=0.0)
+    assert arbiter.ingest(frame("glove", 0.01, 1, 20))
+    assert not arbiter.tick(0.2).armed
+    arbiter.handle(SafetyEvent.ARM, now=0.21)
+    assert arbiter.ingest(frame("glove", 0.22, 2, 30))
+
+
+def test_command_smoother_limits_each_simulation_step() -> None:
+    smoother = CommandSmoother(command(255), max_delta_per_second=600)
+    first = smoother.apply(command(0), dt=0.002)
+    second = smoother.apply(command(0), dt=0.002)
+    assert first.values[0] == pytest.approx(253.8)
+    assert second.values[0] == pytest.approx(252.6)

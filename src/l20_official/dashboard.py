@@ -12,7 +12,7 @@ from PyQt5 import QtCore, QtWidgets
 import pyqtgraph as pg
 
 from .dashboard_model import DashboardReducer, DashboardState
-from .frames import SafetyEvent
+from .frames import RuntimeSnapshot, SafetyEvent
 from .tactile import FINGERS, TactileFrame, display_matrix
 
 
@@ -140,7 +140,7 @@ class ControlStationWindow(QtWidgets.QMainWindow):
             f"映射: {state.mapping_profile}\n输入: manual\n武装: 否\n保持: 否\n急停: 否"
         )
         layout.addWidget(self.diagnostics)
-        for text, event in (("急停", SafetyEvent.ESTOP), ("复位急停", SafetyEvent.RESET_ESTOP), ("保持", SafetyEvent.HOLD)):
+        for text, event in (("武装遥操", SafetyEvent.ARM), ("急停", SafetyEvent.ESTOP), ("复位急停", SafetyEvent.RESET_ESTOP), ("保持", SafetyEvent.HOLD)):
             button = QtWidgets.QPushButton(text)
             button.clicked.connect(lambda _checked=False, item=event: self.queues.events.put(item))
             layout.addWidget(button)
@@ -185,7 +185,11 @@ class ControlStationWindow(QtWidgets.QMainWindow):
                 break
         if latest is missing:
             return
-        if isinstance(latest, TactileFrame):
+        if isinstance(latest, RuntimeSnapshot):
+            self.update_trajectory(latest.timestamp, latest.command.values)
+            if isinstance(latest.tactile, TactileFrame):
+                self.update_tactile(latest.tactile)
+        elif isinstance(latest, TactileFrame):
             self.update_tactile(latest)
         elif latest is None:
             self.close()

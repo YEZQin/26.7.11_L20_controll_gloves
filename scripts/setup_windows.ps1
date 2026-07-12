@@ -26,5 +26,7 @@ New-Item -ItemType Directory -Force $env:PIP_CACHE_DIR | Out-Null
 & $VenvPython -m l20_sim validate --hand both
 & $VenvPython -m l20_sim smoke --hand left --frames 120
 & $VenvPython -m l20_sim smoke --hand right --frames 120
+& $VenvPython -m l20_official validate --hand both
+& $VenvPython -m l20_official glove-replay data\glove_sample.jsonl --hand right --frames 3
 
-Write-Host "L20 platform setup and smoke verification completed successfully."
+Write-Host "Official L20 teleop/sensor platform setup and smoke verification completed successfully."
