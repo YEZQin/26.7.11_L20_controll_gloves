@@ -1,0 +1,39 @@
+{
+  "sdk": {
+    "repository": "https://github.com/linker-bot/linkerhand-ros2-sdk",
+    "commit": "5f4f36c660843f7fc26990348d49b402ed9fac48"
+  },
+  "sim": {
+    "repository": "https://github.com/linker-bot/linkerhand-sim",
+    "commit": "539f03b2a96bd1456db0b5ff2abeee14326207d2"
+  },
+  "asset_sha256": {
+    "left_urdf": "46fbf79bb4980604745f0781163c3ed8fdf371b9de750c39735aee9b9e061463",
+    "right_urdf": "27e2eddb72a6bcd8c79ee703f4992dc063e69e22991412f9b8d75ef789896ba2",
+    "left_mjcf": "2b162f6d90ce92beda1773a5b177e0f59af6676d6834cb1cc282de9761707037",
+    "right_mjcf": "96d783d833d529b512e1dcffac1e3259dcf9f65974f25a5eb3cd2e8199f5f653"
+  },
+  "mapping_profile": "sdk_urdf",
+  "thumb_mapping": {
+    "5": "thumb_joint0",
+    "10": "thumb_joint1",
+    "0": "thumb_joint2",
+    "15": "thumb_joint3"
+  },
+  "legacy_sim_thumb_mapping": {
+    "10": "thumb_joint0",
+    "5": "thumb_joint1",
+    "0": "thumb_joint2",
+    "15": "thumb_joint3"
+  },
+  "reserved_slots": [11, 12, 13, 14],
+  "tactile_shape": [12, 6],
+  "topics": {
+    "raw_command": "/cb_{hand}_hand_control_cmd",
+    "arc_command": "/cb_{hand}_hand_control_cmd_arc",
+    "state": "/cb_{hand}_hand_state",
+    "matrix": "/cb_{hand}_hand_matrix_touch",
+    "mass": "/cb_{hand}_hand_matrix_touch_mass"
+  }
+}
+

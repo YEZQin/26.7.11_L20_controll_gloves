@@ -21,6 +21,7 @@ dev = ["pytest==8.4.1"]
 
 [project.scripts]
 l20-sim = "l20_sim.cli:main"
+l20-official = "l20_official.cli:main"
 
 [tool.setuptools]
 package-dir = {"" = "src"}
