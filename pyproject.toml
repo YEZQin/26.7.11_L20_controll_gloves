@@ -9,7 +9,12 @@ description = "Offline-capable LinkerHand L20 simulation and control platform"
 readme = "README.md"
 requires-python = ">=3.10,<3.13"
 license = {text = "Apache-2.0"}
-dependencies = ["pybullet==3.2.7"]
+dependencies = [
+  "mujoco==3.10.0",
+  "PyQt5==5.15.11",
+  "pyqtgraph==0.14.0",
+  "pybullet==3.2.7",
+]
 
 [project.optional-dependencies]
 dev = ["pytest==8.4.1"]
