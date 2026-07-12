@@ -65,6 +65,22 @@ def test_hold_captures_measured_pose_and_zeros_velocity():
         assert abs(state.velocities["index_joint1"]) < 1e-9
 
 
+def test_pybullet_open_pose_has_no_internal_collision_explosion():
+    model = validate_l20_model(urdf_path("right"))
+    mapper = L20Mapper.for_hand("right", model)
+    q21 = mapper.expand_mimics(
+        mapper.to_q16(PresetSource().get("\u5f20\u5f00"))
+    )
+    with PyBulletBackend("right", gui=False) as backend:
+        for _ in range(600):
+            backend.command(q21)
+            backend.step()
+        state = backend.get_state()
+        assert state.collision_count == 0
+        assert max(abs(value) for value in state.velocities.values()) < 0.1
+        assert max(abs(q21[name] - state.positions[name]) for name in q21) < 0.02
+
+
 def test_hardware_backend_is_deliberately_disabled():
     backend = DisabledHardwareBackend()
     with pytest.raises(NotImplementedError, match="disabled"):

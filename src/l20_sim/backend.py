@@ -93,7 +93,7 @@ class PyBulletBackend:
         try:
             p.setTimeStep(self.time_step, physicsClientId=client_id)
             p.setGravity(0.0, 0.0, 0.0, physicsClientId=client_id)
-            flags = p.URDF_USE_INERTIA_FROM_FILE | p.URDF_USE_SELF_COLLISION
+            flags = p.URDF_USE_INERTIA_FROM_FILE
             self.body_id = p.loadURDF(
                 str(model.path),
                 basePosition=(0.0, 0.0, 0.0),
