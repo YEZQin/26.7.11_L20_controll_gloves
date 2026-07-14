@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -9,7 +10,9 @@ import pytest
 from l20_official.retarget_geometry import (
     RobotVectorGeometry,
     aligned_vector_reference,
+    load_human_neutral_directions,
     measure_robot_geometry,
+    palm_local_vector_directions,
 )
 
 
@@ -49,6 +52,7 @@ def geometry() -> RobotVectorGeometry:
     return RobotVectorGeometry(
         np.asarray(((1, 0, 0), (0, -1, 0), (0, 0, 1)), dtype=float),
         np.linspace(0.04, 0.085, 10),
+        np.tile(np.asarray((0.0, 0.0, 1.0)), (10, 1)),
     )
 
 
@@ -123,7 +127,73 @@ def test_robot_geometry_requires_orthonormal_basis_and_positive_lengths(
     basis, lengths, error: str
 ) -> None:
     with pytest.raises(ValueError, match=error):
-        RobotVectorGeometry(basis, lengths)
+        RobotVectorGeometry(
+            basis, lengths, np.tile(np.asarray((0.0, 0.0, 1.0)), (10, 1))
+        )
+
+
+def test_canonical_human_directions_map_exactly_to_robot_zero_vectors() -> None:
+    points = mano_hand()
+    human_neutral = palm_local_vector_directions(points, HUMAN_INDICES, "right")
+    robot_directions = np.tile(np.asarray((0.0, 0.0, 1.0)), (10, 1))
+    robot_directions[0] = (0.5, 0.0, math.sqrt(0.75))
+    robot_directions[1] = (0.35, -0.1, math.sqrt(1 - 0.35**2 - 0.1**2))
+    target_geometry = RobotVectorGeometry(
+        geometry().palm_basis, geometry().vector_lengths, robot_directions
+    )
+
+    reference = aligned_vector_reference(
+        points,
+        HUMAN_INDICES,
+        target_geometry,
+        "right",
+        human_neutral_directions=human_neutral,
+    )
+    expected = (
+        target_geometry.neutral_directions
+        * target_geometry.vector_lengths[:, None]
+    ) @ target_geometry.palm_basis
+
+    np.testing.assert_allclose(reference, expected, atol=1e-6)
+
+
+def test_small_open_hand_direction_noise_stays_at_robot_neutral() -> None:
+    points = mano_hand()
+    current = palm_local_vector_directions(points, HUMAN_INDICES, "right")
+    angle = math.radians(10.0)
+    human_neutral = []
+    for direction in current:
+        candidate = np.asarray((1.0, 0.0, 0.0))
+        if abs(float(np.dot(candidate, direction))) > 0.9:
+            candidate = np.asarray((0.0, 1.0, 0.0))
+        perpendicular = np.cross(direction, candidate)
+        perpendicular /= np.linalg.norm(perpendicular)
+        human_neutral.append(
+            math.cos(angle) * direction + math.sin(angle) * perpendicular
+        )
+    target_geometry = geometry()
+
+    reference = aligned_vector_reference(
+        points,
+        HUMAN_INDICES,
+        target_geometry,
+        "right",
+        human_neutral_directions=np.asarray(human_neutral),
+    )
+    expected = (
+        target_geometry.neutral_directions
+        * target_geometry.vector_lengths[:, None]
+    ) @ target_geometry.palm_basis
+
+    np.testing.assert_allclose(reference, expected, atol=1e-6)
+
+
+def test_pinned_human_neutral_directions_are_unit_frozen_and_provenanced() -> None:
+    directions = load_human_neutral_directions(Path(__file__).parents[2])
+
+    assert directions.shape == (10, 3)
+    np.testing.assert_allclose(np.linalg.norm(directions, axis=1), 1.0, atol=1e-6)
+    assert not directions.flags.writeable
 
 
 class FakeRobot:
@@ -148,9 +218,11 @@ class FakeRobot:
             "little_link1": np.asarray((-0.04, 0.0, 0.02)),
         }
         self.computed = False
+        self.last_qpos = None
 
     def compute_forward_kinematics(self, qpos: np.ndarray) -> None:
         self.computed = bool(np.array_equal(qpos, self.q0))
+        self.last_qpos = np.asarray(qpos, dtype=float).copy()
 
     def get_link_index(self, name: str) -> str:
         return name
@@ -183,3 +255,25 @@ def test_measure_robot_geometry_uses_zero_pose_links_and_hand_convention() -> No
     assert np.all(measured.vector_lengths > 0)
     assert not measured.palm_basis.flags.writeable
     assert not measured.vector_lengths.flags.writeable
+
+
+def test_measure_robot_geometry_uses_engine_current_reachable_pose() -> None:
+    robot = FakeRobot()
+    reachable = np.asarray((0.122,))
+    engine = SimpleNamespace(
+        optimizer=SimpleNamespace(robot=robot), get_qpos=lambda: reachable
+    )
+    origins = (
+        "thumb_link0", "thumb_link2", "index_link0", "index_link1",
+        "middle_link0", "middle_link1", "ring_link0", "ring_link1",
+        "little_link0", "little_link1",
+    )
+    tasks = (
+        "thumb_link5", "thumb_link5", "index_link4", "index_link4",
+        "middle_link4", "middle_link4", "ring_link4", "ring_link4",
+        "little_link4", "little_link4",
+    )
+
+    measure_robot_geometry(engine, origins, tasks, "left")
+
+    np.testing.assert_allclose(robot.last_qpos, reachable)

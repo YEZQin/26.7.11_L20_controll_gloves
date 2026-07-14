@@ -14,6 +14,7 @@ from l20_official.protocol import (
 from l20_official.retarget_geometry import (
     RobotVectorGeometry,
     aligned_vector_reference,
+    palm_local_vector_directions,
 )
 from l20_official.wsl_retarget_service import (
     ProtocolError,
@@ -21,6 +22,7 @@ from l20_official.wsl_retarget_service import (
     load_vector_config,
     parse_request,
     retarget_once,
+    zero_nearest_target_qpos,
 )
 
 
@@ -52,6 +54,13 @@ def robot_geometry() -> RobotVectorGeometry:
     return RobotVectorGeometry(
         np.asarray(((1, 0, 0), (0, -1, 0), (0, 0, 1)), dtype=float),
         np.linspace(0.04, 0.085, 10),
+        np.tile(np.asarray((0.0, 0.0, 1.0)), (10, 1)),
+    )
+
+
+def neutral_directions() -> np.ndarray:
+    return palm_local_vector_directions(
+        valid_landmarks(), FakeOptimizer.target_link_human_indices, "right"
     )
 
 
@@ -101,7 +110,8 @@ class FakeRetargeting:
 def test_retarget_response_is_named_in_official_order() -> None:
     engine = FakeRetargeting()
     service = RetargetingService(
-        "right", engine, tuple(SDK_URDF_JOINT_TO_SLOT), robot_geometry()
+        "right", engine, tuple(SDK_URDF_JOINT_TO_SLOT), robot_geometry(),
+        neutral_directions(),
     )
     response = retarget_once(
         service,
@@ -116,7 +126,8 @@ def test_first_frame_uses_urdf_aligned_reference_without_calibration() -> None:
     engine = FakeRetargeting()
     geometry = robot_geometry()
     service = RetargetingService(
-        "right", engine, tuple(SDK_URDF_JOINT_TO_SLOT), geometry
+        "right", engine, tuple(SDK_URDF_JOINT_TO_SLOT), geometry,
+        neutral_directions(),
     )
 
     response = retarget_once(
@@ -128,7 +139,8 @@ def test_first_frame_uses_urdf_aligned_reference_without_calibration() -> None:
     )
 
     expected = aligned_vector_reference(
-        valid_landmarks(), FakeOptimizer.target_link_human_indices, geometry, "right"
+        valid_landmarks(), FakeOptimizer.target_link_human_indices, geometry, "right",
+        human_neutral_directions=neutral_directions(),
     )
     np.testing.assert_allclose(engine.reference, expected, atol=1e-7)
     assert response["sequence"] == 0
@@ -141,7 +153,8 @@ def test_retarget_clamps_each_named_joint_to_official_limits() -> None:
         dtype=float,
     )
     service = RetargetingService(
-        "left", engine, tuple(SDK_URDF_JOINT_TO_SLOT), robot_geometry()
+        "left", engine, tuple(SDK_URDF_JOINT_TO_SLOT), robot_geometry(),
+        neutral_directions(),
     )
 
     response = retarget_once(
@@ -163,7 +176,8 @@ def test_retarget_clamps_each_named_joint_to_official_limits() -> None:
 
 def test_degenerate_palm_is_a_protocol_error_not_a_command() -> None:
     service = RetargetingService(
-        "right", FakeRetargeting(), tuple(SDK_URDF_JOINT_TO_SLOT), robot_geometry()
+        "right", FakeRetargeting(), tuple(SDK_URDF_JOINT_TO_SLOT), robot_geometry(),
+        neutral_directions(),
     )
     with pytest.raises(ProtocolError, match="degenerate palm"):
         retarget_once(
@@ -179,4 +193,21 @@ def test_config_files_are_json_compatible_yaml() -> None:
     for hand in ("left", "right"):
         raw = json.loads((ROOT / "config" / f"dex_l20_{hand}.yaml").read_text(encoding="utf-8"))
         assert "retargeting" in raw
+
+
+@pytest.mark.parametrize("hand", ["left", "right"])
+def test_optimizer_warm_start_is_official_zero_nearest_pose(hand: str) -> None:
+    names = tuple(SDK_URDF_JOINT_TO_SLOT)
+    qpos = zero_nearest_target_qpos(hand, names)
+
+    assert qpos.shape == (16,)
+    for index, name in enumerate(names):
+        slot = SDK_URDF_JOINT_TO_SLOT[name]
+        expected = min(
+            SDK_L20_MAXIMUMS[hand][slot],
+            max(SDK_L20_MINIMUMS[hand][slot], 0.0),
+        )
+        assert qpos[index] == pytest.approx(expected)
+    if hand == "left":
+        assert qpos[names.index("thumb_joint1")] == pytest.approx(0.122)
 

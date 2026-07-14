@@ -18,6 +18,7 @@ from .protocol import SDK_L20_MAXIMUMS, SDK_L20_MINIMUMS, SDK_URDF_JOINT_TO_SLOT
 from .retarget_geometry import (
     RobotVectorGeometry,
     aligned_vector_reference,
+    load_human_neutral_directions,
     measure_robot_geometry,
 )
 
@@ -32,6 +33,20 @@ class RetargetingService:
     retargeting: Any
     target_joint_names: tuple[str, ...]
     geometry: RobotVectorGeometry
+    human_neutral_directions: np.ndarray
+
+    def __post_init__(self) -> None:
+        directions = np.asarray(self.human_neutral_directions, dtype=float)
+        if (
+            directions.shape != (10, 3)
+            or not np.isfinite(directions).all()
+            or not np.allclose(np.linalg.norm(directions, axis=1), 1.0, atol=1e-6)
+        ):
+            raise ValueError("human neutral directions must contain ten unit vectors")
+        self.human_neutral_directions = np.array(
+            directions, dtype=float, copy=True, order="C"
+        )
+        self.human_neutral_directions.setflags(write=False)
 
 
 def _config_path(hand: str, project_root: Path) -> Path:
@@ -102,7 +117,11 @@ def retarget_once(service: RetargetingService, request: Mapping[str, Any]) -> di
     indices = np.asarray(service.retargeting.optimizer.target_link_human_indices, dtype=int)
     try:
         reference = aligned_vector_reference(
-            landmarks, indices, service.geometry, hand
+            landmarks,
+            indices,
+            service.geometry,
+            hand,
+            human_neutral_directions=service.human_neutral_directions,
         )
     except ValueError as exc:
         raise ProtocolError(str(exc)) from exc
@@ -135,16 +154,48 @@ def retarget_once(service: RetargetingService, request: Mapping[str, Any]) -> di
     }
 
 
+def zero_nearest_target_qpos(
+    hand: str, target_joint_names: Sequence[str]
+) -> np.ndarray:
+    """Return the official L20 pose closest to mathematical joint zero.
+
+    Vector retargeting is under-constrained, so dex-retargeting's default
+    joint-limit-midpoint initial pose can select a curled local solution even
+    for a fully open human hand.  Starting from the official zero-nearest pose
+    makes the neutral URDF geometry the optimizer's unambiguous prior.
+    """
+    if hand not in {"left", "right"}:
+        raise ValueError("hand must be left or right")
+    names = tuple(target_joint_names)
+    if len(names) != 16 or len(set(names)) != 16:
+        raise ValueError("target joints must contain sixteen unique L20 joints")
+    try:
+        values = [
+            min(
+                SDK_L20_MAXIMUMS[hand][SDK_URDF_JOINT_TO_SLOT[name]],
+                max(SDK_L20_MINIMUMS[hand][SDK_URDF_JOINT_TO_SLOT[name]], 0.0),
+            )
+            for name in names
+        ]
+    except KeyError as exc:
+        raise ValueError(f"unknown official L20 joint: {exc.args[0]}") from exc
+    return np.asarray(values, dtype=np.float32)
+
+
 def build_service(hand: str, project_root: Path) -> RetargetingService:
-    config = load_vector_config(hand, project_root)
+    root = Path(project_root).resolve()
+    config = load_vector_config(hand, root)
     try:
         from dex_retargeting.retargeting_config import RetargetingConfig
     except ImportError as exc:
         raise RuntimeError("dex_retargeting is not installed in the WSL camera environment") from exc
-    RetargetingConfig.set_default_urdf_dir(Path(project_root).resolve())
-    loaded = RetargetingConfig.load_from_file(_config_path(hand, Path(project_root)))
+    RetargetingConfig.set_default_urdf_dir(root)
+    loaded = RetargetingConfig.load_from_file(_config_path(hand, root))
     engine = loaded.build()
     engine.optimizer.set_joint_limit(engine.joint_limits, epsilon=0.0)
+    engine.last_qpos = zero_nearest_target_qpos(
+        hand, tuple(engine.optimizer.target_joint_names)
+    )
     geometry = measure_robot_geometry(
         engine,
         config["target_origin_link_names"],
@@ -152,7 +203,11 @@ def build_service(hand: str, project_root: Path) -> RetargetingService:
         hand,
     )
     return RetargetingService(
-        hand, engine, tuple(config["target_joint_names"]), geometry
+        hand,
+        engine,
+        tuple(config["target_joint_names"]),
+        geometry,
+        load_human_neutral_directions(root),
     )
 
 
