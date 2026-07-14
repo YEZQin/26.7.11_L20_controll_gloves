@@ -1,0 +1,76 @@
+{
+  "retargeting": {
+    "type": "vector",
+    "urdf_path": "assets/l20/left/linkerhand_l20_left.urdf",
+    "target_joint_names": [
+      "thumb_joint0",
+      "thumb_joint1",
+      "thumb_joint2",
+      "thumb_joint3",
+      "index_joint0",
+      "index_joint1",
+      "index_joint2",
+      "middle_joint0",
+      "middle_joint1",
+      "middle_joint2",
+      "ring_joint0",
+      "ring_joint1",
+      "ring_joint2",
+      "little_joint0",
+      "little_joint1",
+      "little_joint2"
+    ],
+    "target_origin_link_names": [
+      "thumb_link0",
+      "thumb_link2",
+      "index_link0",
+      "index_link1",
+      "middle_link0",
+      "middle_link1",
+      "ring_link0",
+      "ring_link1",
+      "little_link0",
+      "little_link1"
+    ],
+    "target_task_link_names": [
+      "thumb_link5",
+      "thumb_link5",
+      "index_link4",
+      "index_link4",
+      "middle_link4",
+      "middle_link4",
+      "ring_link4",
+      "ring_link4",
+      "little_link4",
+      "little_link4"
+    ],
+    "target_link_human_indices": [
+      [
+        1,
+        2,
+        5,
+        6,
+        9,
+        10,
+        13,
+        14,
+        17,
+        18
+      ],
+      [
+        4,
+        4,
+        8,
+        8,
+        12,
+        12,
+        16,
+        16,
+        20,
+        20
+      ]
+    ],
+    "scaling_factor": 1,
+    "low_pass_alpha": 0.2
+  }
+}
