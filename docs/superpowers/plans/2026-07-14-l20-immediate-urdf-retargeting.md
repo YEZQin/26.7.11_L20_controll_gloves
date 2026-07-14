@@ -4,7 +4,7 @@
 
 **Goal:** Restore first-valid-frame L20 camera control from `e587350` while aligning every human target vector to the official L20 URDF palm frame and link lengths, and provide an explicitly visible sample-video command.
 
-**Architecture:** Keep the previous full-16-joint dex-retargeting service and Windows/Qt camera lifecycle. Add a small geometry module that converts official MANO landmarks into palm-local vectors, normalizes each vector to its corresponding official URDF zero-pose length, and rotates it into the robot base before optimization. `camera-smoke` stays headless by default and gains `--show` for the MuJoCo and camera windows.
+**Architecture:** Keep the previous full-16-joint dex-retargeting service and Windows/Qt camera lifecycle. Convert official MANO landmarks into palm-local vectors, align the pinned official-video open directions to the corresponding official URDF reachable-neutral vectors, and rotate them into the robot base before optimization. Start dex-retargeting from that same zero-nearest reachable pose so its under-constrained vector objective cannot select a curled midpoint solution. A 15-degree neutral angular deadband suppresses open-hand camera/anatomical noise without gating startup. `camera-smoke` stays headless by default and gains `--show` for the MuJoCo and camera windows.
 
 **Tech Stack:** Python 3.11 on Windows, Python 3.10/Pinocchio/dex-retargeting in WSL Ubuntu 22.04, MediaPipe Tasks, MuJoCo, PySide6, pytest.
 
@@ -27,7 +27,7 @@
 
 **Interfaces:**
 - Consumes: MANO `landmarks: object`, config `human_indices: object`, Pinocchio-compatible retargeting engine, ten origin/task link names, and `hand: Literal["left", "right"]`.
-- Produces: `RobotVectorGeometry(palm_basis: np.ndarray, vector_lengths: np.ndarray)`, `measure_robot_geometry(...)`, and `aligned_vector_reference(...) -> np.ndarray` with exact shape `(10, 3)` and dtype `float32`.
+- Produces: `RobotVectorGeometry(palm_basis, vector_lengths, neutral_directions)`, pinned/provenanced human neutral directions, `measure_robot_geometry(...)`, and `aligned_vector_reference(...) -> np.ndarray` with exact shape `(10, 3)` and dtype `float32`.
 
 - [ ] **Step 1: Write failing invariance, mirroring and invalid-input tests**
 
@@ -68,7 +68,7 @@ def aligned_vector_reference(
 ) -> np.ndarray: ...
 ```
 
-Use `forward = unit(point[9] - point[0])`, `lateral = unit(reject(point[5] - point[17], forward))`, and `normal = unit(cross(lateral, forward)) * {"right": 1, "left": -1}[hand]`. Express configured human vectors in this basis, divide each row by its own length, multiply by the corresponding robot length, then rotate through `geometry.palm_basis`. Freeze defensive float arrays and validate the basis is orthonormal with determinant magnitude one. The selected left/right normal convention intentionally allows the individual palm basis to be a reflection; human and robot use the same convention, so their composed mapping remains orientation-consistent.
+Use `forward = unit(point[9] - point[0])`, `lateral = unit(reject(point[5] - point[17], forward))`, and `normal = unit(cross(lateral, forward)) * {"right": 1, "left": -1}[hand]`. Express configured human vectors in this basis, divide each row by its own length, apply the pinned neutral-direction alignment and angular deadband, multiply by the corresponding robot reachable-neutral length, then rotate through `geometry.palm_basis`. Freeze defensive float arrays and validate the basis is orthonormal with determinant magnitude one. The selected left/right normal convention intentionally allows the individual palm basis to be a reflection; human and robot use the same convention, so their composed mapping remains orientation-consistent.
 
 - [ ] **Step 4: Run GREEN tests**
 
@@ -111,7 +111,7 @@ Expected: new alignment and geometry assertions fail against the direct-MANO imp
 
 - [ ] **Step 3: Integrate geometry without a calibration gate**
 
-Extend `RetargetingService` with `geometry: RobotVectorGeometry`. In `build_service`, measure geometry from the built optimizer and the configured origin/task link names, and reset the optimizer limits with `epsilon=0.0`. Replace the direct landmark subtraction in `retarget_once` with:
+Extend `RetargetingService` with `geometry: RobotVectorGeometry`. In `build_service`, set the optimizer's initial `last_qpos` to each official joint limit's zero-nearest value, measure geometry from that reachable pose and the configured origin/task link names, and reset the optimizer limits with `epsilon=0.0`. Replace the direct landmark subtraction in `retarget_once` with:
 
 ```python
 reference = aligned_vector_reference(

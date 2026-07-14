@@ -80,9 +80,51 @@ def test_camera_smoke_uses_finite_safe_runtime(monkeypatch, tmp_path: Path, caps
     assert captured["camera_frames"] == 12
     assert captured["config"].input == "camera"
     assert captured["config"].camera_auto_arm
+    assert captured["config"].viewer is False
+    assert captured["config"].gui is False
     output = capsys.readouterr().out
     assert "landmark_frames=9" in output
     assert "command_frames=7" in output
+
+
+def test_camera_smoke_show_opens_viewer_dashboard_and_keeps_auto_arm(
+    monkeypatch, tmp_path: Path
+) -> None:
+    video = tmp_path / "hand.mp4"
+    video.write_bytes(b"video")
+    captured = {}
+
+    class Result:
+        frames = 12
+        camera_frames = 12
+        camera_landmark_frames = 10
+        camera_command_frames = 8
+        camera_alive = False
+        backend = "mujoco"
+        final_command = type("Command", (), {"values": (200,) * 20})()
+
+    class Runtime:
+        def __init__(self, config):
+            captured["config"] = config
+
+        def run(self, **_kwargs):
+            return Result()
+
+    monkeypatch.setattr(cli, "OfficialRuntime", Runtime)
+
+    assert cli.main(
+        [
+            "camera-smoke", "--hand", "left", "--video", str(video),
+            "--frames", "12", "--show",
+        ]
+    ) == 0
+
+    config = captured["config"]
+    assert config.hand == "left"
+    assert config.camera == str(video)
+    assert config.camera_auto_arm is True
+    assert config.viewer is True
+    assert config.gui is True
 
 
 def test_camera_smoke_fails_when_video_has_no_control_frames(monkeypatch, tmp_path: Path) -> None:

@@ -90,6 +90,10 @@ def parser() -> argparse.ArgumentParser:
     camera_smoke.add_argument("--video", type=Path, required=True)
     camera_smoke.add_argument("--frames", type=_positive, default=300)
     camera_smoke.add_argument("--model", type=Path, default=_default_camera_model())
+    camera_smoke.add_argument(
+        "--show", action="store_true",
+        help="同时显示 MuJoCo、控制站和相机骨骼窗口",
+    )
 
     listen = commands.add_parser("glove-listen", help="仅校验并显示 UDP 数据手套帧")
     listen.add_argument("--host", default="127.0.0.1")
@@ -152,7 +156,7 @@ def dispatch(args: argparse.Namespace) -> int:
         result = OfficialRuntime(
             RuntimeConfig(
                 hand=args.hand, input="camera", camera=str(args.video), camera_model=args.model,
-                camera_auto_arm=True, viewer=False, gui=False, real_time=True,
+                camera_auto_arm=True, viewer=args.show, gui=args.show, real_time=True,
             )
         ).run(max_frames=None, max_camera_frames=args.frames)
         moved = any(abs(value - 255.0) > 1e-6 for value in result.final_command.values)

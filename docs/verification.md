@@ -78,3 +78,28 @@
 
 - 本阶段未连接 CAN、RS485、ROS2 Topic 或真机。
 - 当前主机未安装 WSL Linux 发行版，因此没有声称完成 Linux GUI 实测。
+
+## 2026-07-14 即时 URDF 定向摄像头重定向
+
+本分支从可实时控制的 `e587350` 建立，恢复 dex-retargeting 对官方 q16 全部 16 个
+独立关节的即时优化。MediaPipe/MANO 的 10 条人体目标向量先转换为掌局部方向，
+再逐条缩放到官方 L20 URDF 可达中性位连杆长度并旋转到 URDF 掌基；不再要求 15/20
+开手标定，也不修改官方模型、SDK 槽位或硬件禁用边界。
+
+自动无窗口验收：
+
+```powershell
+.\.venv\Scripts\python.exe -m l20_official camera-smoke --hand left --video ".upstream\dex-retargeting\example\vector_retargeting\data\human_hand_video.mp4" --frames 120
+```
+
+可视化验收（同时弹出 MuJoCo、控制站、视频骨骼窗口）：
+
+```powershell
+.\.venv\Scripts\python.exe -m l20_official camera-smoke --hand left --video ".upstream\dex-retargeting\example\vector_retargeting\data\human_hand_video.mp4" --frames 600 --show
+```
+
+本机真实 WSL 验证：左右手均报告 `q16=16`；600 帧样例得到
+`landmark_frames=600`、`command_frames=596`、`moved=true`、
+`camera_alive=false`、`hardware_output=false`。固定张开手连续输入 30 次时，左手
+非侧摆屈曲最大值始终为 `0.000000 rad`，拇指基座保持官方最小可达值
+`0.122000 rad`；镜像右手张开姿态的非侧摆屈曲最大值也是 `0.000000 rad`。

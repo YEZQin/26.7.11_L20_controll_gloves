@@ -43,14 +43,14 @@ Set-Location 'D:\yezq\26.7.11_L20_controll'
 # 第一步：使用 dex-retargeting 官方左手视频做自动验收
 .\.venv\Scripts\python.exe -m l20_official camera-smoke --hand left --video ".upstream\dex-retargeting\example\vector_retargeting\data\human_hand_video.mp4" --frames 120
 
-# 第二步：可视化播放同一个视频（摄像头模式默认自动武装）
-.\.venv\Scripts\python.exe -m l20_official gui --hand left --input camera --camera ".upstream\dex-retargeting\example\vector_retargeting\data\human_hand_video.mp4"
+# 第二步：可视化播放同一个视频；会弹出 MuJoCo、控制站和相机骨骼窗口
+.\.venv\Scripts\python.exe -m l20_official camera-smoke --hand left --video ".upstream\dex-retargeting\example\vector_retargeting\data\human_hand_video.mp4" --frames 600 --show
 
 # 第三步：切换到电脑摄像头
 .\.venv\Scripts\python.exe -m l20_official gui --hand right --input camera --camera 0
 ```
 
-第一条命令成功时返回退出码 0，并打印 `landmark_frames>0`、`command_frames>0` 和 `moved=true`；任一条件不满足会返回退出码 1。视频来自 [dexsuite/dex-retargeting 官方仓库](https://github.com/dexsuite/dex-retargeting)的 `example/vector_retargeting/data/human_hand_video.mp4`，本项目安装脚本已固定并检出其提交。`data\camera_landmarks_sample.jsonl` 另含左右手张开/弯曲的确定性 `21×3` 数据。
+第一条命令是无窗口自动验收；第二条在执行同一条数据链的同时显示三个窗口。两条命令成功时返回退出码 0，并打印 `landmark_frames>0`、`command_frames>0` 和 `moved=true`；任一条件不满足会返回退出码 1。视频来自 [dexsuite/dex-retargeting 官方仓库](https://github.com/dexsuite/dex-retargeting)的 `example/vector_retargeting/data/human_hand_video.mp4`，本项目安装脚本已固定并检出其提交。`data\camera_landmarks_sample.jsonl` 另含左右手张开/弯曲的确定性 `21×3` 数据。
 
 Windows 负责 OpenCV 摄像头和 Qt 窗口，WSL 只运行 Pinocchio/dex-retargeting 优化器；因此不需要在 WSL 终端中打开摄像头。若要单独检查 WSL，可在 Ubuntu 22.04 中执行：
 
@@ -61,7 +61,7 @@ PYTHONPATH=src ./.wsl-camera/bin/python -m l20_official.wsl_retarget_service --v
 
 ## 控制与真机边界
 
-关键点经腕坐标归一化后送入 WSL；优化器按名称返回 16 个独立 L20 关节弧度，官方 URDF 自动展开 5 个 mimic 关节。命令随后经官方 20 槽映射、30 Hz 仲裁、150 ms 看门狗和摄像头专用 `1800 raw-unit/s` 平滑器进入 MuJoCo；完整 0–255 行程约需 142 ms。手动、数据手套和其他输入仍使用 `600 raw-unit/s`，不会改变后续真机接口的安全边界。
+关键点先按 dex-retargeting 官方 MANO 约定归一化，再转换到人手掌局部坐标。10 条目标向量分别单位化、缩放到官方 L20 URDF 限位内最接近零位姿态的对应连杆长度，并旋转到由 URDF 正向运动学测得的机器人掌基；不使用固定相机轴交换或统一经验增益。官方样例的张开手方向用于消除人手与机器人中性方向差，15° 张开区间只抑制相机噪声，不是启动标定门槛。优化器也从该可达中性姿态启动，避免向量多解落入蜷缩局部解。完整 16 自由度优化器按关节名称返回结果，第一帧有效手势即可控制；官方 URDF 自动展开 5 个 mimic 关节。命令随后经官方 20 槽映射、30 Hz 仲裁、150 ms 看门狗和摄像头专用 `1800 raw-unit/s` 平滑器进入 MuJoCo；完整 0–255 行程约需 142 ms。
 
 本分支没有 CAN/ROS2 真机写接口，界面持续显示 `HARDWARE OUTPUT DISABLED`。未来真机发布器应放在安全仲裁器之后，并要求单独、显式启用。
 
@@ -71,6 +71,6 @@ PYTHONPATH=src ./.wsl-camera/bin/python -m l20_official.wsl_retarget_service --v
 - 模型 SHA-256 不匹配：删除 `assets\models\hand_landmarker.task` 后运行 `camera-model-install`。
 - WSL 校验失败：先确认 `wsl -d Ubuntu-22.04` 可启动，再运行安装脚本。
 - 没有单独弹出相机窗口：确认运行的是当前分支最新提交，并先运行 `python -m pytest tests/official/test_dashboard_qt.py -q`；camera 输入模式现在必须创建独立窗口。
-- 画面正常但模型不动：先看顶部状态。`DISARMED` 时确认未使用 `--no-camera-auto-arm`，或点击顶部“武装摄像头遥操”；同时确认手别一致、状态为 `TRACKING` 且已显示 `WSL READY`。
+- 画面正常但模型不动：先看顶部状态。`DISARMED` 时确认未使用 `--no-camera-auto-arm`，或点击顶部“武装摄像头遥操”；同时确认手别一致、状态为 `TRACKING` 且已显示 `WSL READY`。本分支没有开手标定门槛，第一帧有效优化结果即会自动武装。
 - 启动后短时间显示 `WSL NOT READY`：首次冷启动约 20–30 秒；若超过 60 秒，运行 `camera-validate --hand both`。
 - 抖动：保证掌根和指尖都清晰可见、避免强背光；不要绕过低通和现有安全平滑器。
