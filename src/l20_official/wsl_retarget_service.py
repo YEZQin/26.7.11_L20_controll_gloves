@@ -14,7 +14,12 @@ import xml.etree.ElementTree as ET
 
 import numpy as np
 
-from .protocol import SDK_URDF_JOINT_TO_SLOT
+from .protocol import SDK_L20_MAXIMUMS, SDK_L20_MINIMUMS, SDK_URDF_JOINT_TO_SLOT
+from .retarget_geometry import (
+    RobotVectorGeometry,
+    aligned_vector_reference,
+    measure_robot_geometry,
+)
 
 
 class ProtocolError(ValueError):
@@ -26,6 +31,7 @@ class RetargetingService:
     hand: str
     retargeting: Any
     target_joint_names: tuple[str, ...]
+    geometry: RobotVectorGeometry
 
 
 def _config_path(hand: str, project_root: Path) -> Path:
@@ -94,16 +100,31 @@ def parse_request(
 def retarget_once(service: RetargetingService, request: Mapping[str, Any]) -> dict[str, Any]:
     sequence, timestamp, hand, landmarks = parse_request(request, expected_hand=service.hand)
     indices = np.asarray(service.retargeting.optimizer.target_link_human_indices, dtype=int)
-    reference = landmarks[indices[1]] - landmarks[indices[0]]
+    try:
+        reference = aligned_vector_reference(
+            landmarks, indices, service.geometry, hand
+        )
+    except ValueError as exc:
+        raise ProtocolError(str(exc)) from exc
     started = time.perf_counter()
     qpos = np.asarray(service.retargeting.retarget(reference), dtype=float)
     names = tuple(service.retargeting.joint_names)
     try:
-        named = {name: float(qpos[names.index(name)]) for name in service.target_joint_names}
+        raw = {
+            name: float(qpos[names.index(name)])
+            for name in service.target_joint_names
+        }
     except (IndexError, ValueError) as exc:
         raise ProtocolError("optimizer output does not cover exact q16") from exc
-    if tuple(named) != tuple(SDK_URDF_JOINT_TO_SLOT) or not np.isfinite(tuple(named.values())).all():
+    if tuple(raw) != tuple(SDK_URDF_JOINT_TO_SLOT) or not np.isfinite(tuple(raw.values())).all():
         raise ProtocolError("optimizer output must contain finite exact q16")
+    named = {
+        name: min(
+            SDK_L20_MAXIMUMS[hand][SDK_URDF_JOINT_TO_SLOT[name]],
+            max(SDK_L20_MINIMUMS[hand][SDK_URDF_JOINT_TO_SLOT[name]], value),
+        )
+        for name, value in raw.items()
+    }
     return {
         "type": "result",
         "sequence": sequence,
@@ -123,7 +144,16 @@ def build_service(hand: str, project_root: Path) -> RetargetingService:
     RetargetingConfig.set_default_urdf_dir(Path(project_root).resolve())
     loaded = RetargetingConfig.load_from_file(_config_path(hand, Path(project_root)))
     engine = loaded.build()
-    return RetargetingService(hand, engine, tuple(config["target_joint_names"]))
+    engine.optimizer.set_joint_limit(engine.joint_limits, epsilon=0.0)
+    geometry = measure_robot_geometry(
+        engine,
+        config["target_origin_link_names"],
+        config["target_task_link_names"],
+        hand,
+    )
+    return RetargetingService(
+        hand, engine, tuple(config["target_joint_names"]), geometry
+    )
 
 
 def _write(message: Mapping[str, Any], stream: Any = sys.stdout) -> None:

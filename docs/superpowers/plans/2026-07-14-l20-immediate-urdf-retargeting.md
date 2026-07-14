@@ -128,7 +128,7 @@ Keep all 16 independent target joints. Reorder by `service.retargeting.joint_nam
 - [ ] **Step 4: Run service and camera pipeline tests**
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest tests\official\test_wsl_retarget_service.py tests\official\test_dex_service.py tests\official\test_camera_teleop.py tests\official\test_runtime_camera_integration.py -q
+.\.venv\Scripts\python.exe -m pytest tests\official\test_wsl_retarget_service.py tests\official\test_dex_service.py tests\official\test_camera_teleop.py tests\official\test_runtime.py -q
 ```
 
 Expected: all pass and the first valid result creates a camera `SourceFrame`.
