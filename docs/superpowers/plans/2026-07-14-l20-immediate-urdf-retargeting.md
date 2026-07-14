@@ -68,7 +68,7 @@ def aligned_vector_reference(
 ) -> np.ndarray: ...
 ```
 
-Use `forward = unit(point[9] - point[0])`, `lateral = unit(reject(point[5] - point[17], forward))`, and `normal = unit(cross(lateral, forward)) * {"right": 1, "left": -1}[hand]`. Express configured human vectors in this basis, divide each row by its own length, multiply by the corresponding robot length, then rotate through `geometry.palm_basis`. Freeze defensive float arrays and validate the basis is orthonormal with positive determinant.
+Use `forward = unit(point[9] - point[0])`, `lateral = unit(reject(point[5] - point[17], forward))`, and `normal = unit(cross(lateral, forward)) * {"right": 1, "left": -1}[hand]`. Express configured human vectors in this basis, divide each row by its own length, multiply by the corresponding robot length, then rotate through `geometry.palm_basis`. Freeze defensive float arrays and validate the basis is orthonormal with determinant magnitude one. The selected left/right normal convention intentionally allows the individual palm basis to be a reflection; human and robot use the same convention, so their composed mapping remains orientation-consistent.
 
 - [ ] **Step 4: Run GREEN tests**
 
