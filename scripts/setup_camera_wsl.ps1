@@ -13,11 +13,25 @@ $Drive = $Root.Substring(0, 1).ToLowerInvariant()
 $Tail = $Root.Substring(3).Replace("\", "/")
 $LinuxRoot = "/mnt/$Drive/$Tail"
 $DexCommit = "3f56141bc8bd2760d5e452e382937269554ebb21"
+$DexSource = Join-Path $Root ".upstream\dex-retargeting"
+if (-not (Test-Path (Join-Path $DexSource ".git"))) {
+    New-Item -ItemType Directory -Force (Split-Path $DexSource) | Out-Null
+    & git clone https://github.com/dexsuite/dex-retargeting.git $DexSource
+    if ($LASTEXITCODE -ne 0) { throw "Could not clone pinned dex-retargeting source" }
+}
+& git -C $DexSource fetch origin $DexCommit
+if ($LASTEXITCODE -ne 0) { throw "Could not fetch pinned dex-retargeting commit" }
+& git -C $DexSource checkout --detach $DexCommit
+if ($LASTEXITCODE -ne 0) { throw "Could not checkout pinned dex-retargeting commit" }
+$ActualCommit = (& git -C $DexSource rev-parse HEAD).Trim()
+if ($ActualCommit -ne $DexCommit) { throw "dex-retargeting source commit mismatch" }
 $Install = @"
 set -euo pipefail
 test -x .wsl-camera/bin/python || python3 -m venv .wsl-camera
+.wsl-camera/bin/python -m ensurepip --upgrade
 .wsl-camera/bin/python -m pip install --upgrade pip
-.wsl-camera/bin/python -m pip install "git+https://github.com/dexsuite/dex-retargeting.git@$DexCommit" torch==2.13.0 pin==4.1.0 nlopt==2.10.0
+.wsl-camera/bin/python -m pip install torch==2.13.0 --index-url https://download.pytorch.org/whl/cpu
+.wsl-camera/bin/python -m pip install ./.upstream/dex-retargeting pin==4.1.0 nlopt==2.10.0
 PYTHONPATH=src .wsl-camera/bin/python -m l20_official.wsl_retarget_service --validate --hand both
 "@
 

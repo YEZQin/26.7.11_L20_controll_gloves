@@ -79,7 +79,7 @@ class DexRetargetClient:
     def stderr_tail(self) -> tuple[str, ...]:
         return tuple(self._stderr)
 
-    def start(self, *, timeout: float = 10.0) -> None:
+    def start(self, *, timeout: float = 60.0) -> None:
         if self._process is not None:
             raise RuntimeError("dex-retarget service already started")
         self._process = self._popen(
@@ -89,6 +89,7 @@ class DexRetargetClient:
             stderr=subprocess.PIPE,
             text=True,
             encoding="utf-8",
+            errors="replace",
             bufsize=1,
             shell=False,
         )

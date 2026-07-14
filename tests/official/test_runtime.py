@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from queue import Queue
 
 from l20_official.runtime import OfficialRuntime, RuntimeConfig
 from l20_official.camera_frames import CameraDiagnostics
@@ -61,12 +62,16 @@ def test_camera_runtime_ingests_worker_command_at_runtime_clock() -> None:
         RuntimeConfig(hand="right", input="camera", camera_auto_arm=True),
         camera_target=lambda *_args: None,
     )
+    runtime.camera_queue = Queue(maxsize=1)
+    assert not runtime.arbiter.armed
     diagnostics = CameraDiagnostics("camera:0", "TRACKING", True, 30, 30, 30, 4, "right", 0.9)
     wanted = OfficialCommand20.from_values([20] * 20)
     runtime.camera_queue.put(
         CameraWorkerUpdate(SourceFrame(1000.0, 3, "camera", "right", wanted), None, diagnostics)
     )
     runtime._poll_camera(now=0.02)
+    assert runtime.camera_updates == 1
+    assert runtime.arbiter.armed
     assert runtime.arbiter.tick(0.02).command == wanted
 
 
@@ -75,8 +80,10 @@ def test_camera_fatal_update_disarms_and_holds() -> None:
         RuntimeConfig(hand="right", input="camera", camera_auto_arm=True),
         camera_target=lambda *_args: None,
     )
+    runtime.camera_queue = Queue(maxsize=1)
     diagnostics = CameraDiagnostics("camera:0", "FATAL", False, 0, 0, 0, 0, None, 0, "pin exited")
     runtime.camera_queue.put(CameraWorkerUpdate(None, None, diagnostics, "pin exited"))
     runtime._poll_camera(now=0.02)
+    assert runtime.camera_updates == 1
     decision = runtime.arbiter.tick(0.02)
     assert decision.hold and not decision.armed

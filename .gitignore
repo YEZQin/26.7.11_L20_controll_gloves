@@ -1,4 +1,6 @@
 .venv/
+.wsl-camera/
+assets/models/*.task
 .venv311/
 .verify-venv/
 .wheel-venv/

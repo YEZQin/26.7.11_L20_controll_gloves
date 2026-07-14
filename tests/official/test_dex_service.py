@@ -4,6 +4,7 @@ import io
 import json
 from pathlib import Path
 import time
+import inspect
 
 import numpy as np
 
@@ -98,3 +99,21 @@ def test_client_rejects_malformed_result_without_returning_command() -> None:
     assert "exact q16" in client.last_error
     client.close()
 
+
+def test_client_replaces_non_utf8_wsl_diagnostics() -> None:
+    process = FakeProcess(output_lines({"type": "ready", "hand": "right"}))
+    captured = {}
+
+    def launch(*args, **kwargs):
+        captured.update(kwargs)
+        return process
+
+    client = DexRetargetClient("right", popen=launch)
+    client.start(timeout=0.5)
+    assert captured["errors"] == "replace"
+    client.close()
+
+
+def test_default_start_timeout_covers_cold_pinocchio_build() -> None:
+    timeout = inspect.signature(DexRetargetClient.start).parameters["timeout"].default
+    assert timeout >= 60.0

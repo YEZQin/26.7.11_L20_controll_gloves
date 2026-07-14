@@ -73,6 +73,7 @@ class RuntimeResult:
     armed: bool = False
     camera_exitcode: int | None = None
     camera_alive: bool = False
+    camera_frames: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -131,8 +132,7 @@ class OfficialRuntime:
         self.arbiter.select_mode(mode, now=0.0)
         if mode in {ControlMode.GLOVE, ControlMode.ROS2}:
             self.arbiter.arm(now=0.0)
-        if mode is ControlMode.CAMERA and config.camera_auto_arm:
-            self.arbiter.arm(now=0.0)
+        self._camera_auto_arm_pending = mode is ControlMode.CAMERA and config.camera_auto_arm
         self._context = multiprocessing.get_context("spawn")
         self.queues = RuntimeQueues(
             self._context.Queue(maxsize=1), self._context.Queue(), self._context.Queue(maxsize=1)
@@ -142,6 +142,7 @@ class OfficialRuntime:
         self.camera_stop = self._context.Event()
         self.camera_process: Any | None = None
         self.last_camera: Any | None = None
+        self.camera_updates = 0
         self.glove_receiver: UdpGloveReceiver | None = None
         self.glove_retargeter = GloveRetargeter()
         self.sequence = 0
@@ -189,12 +190,16 @@ class OfficialRuntime:
                 latest = item
         if latest is None:
             return
+        self.camera_updates += 1
         self.last_camera = latest.display
         if latest.fatal:
             self.arbiter.handle(SafetyEvent.DISARM, now=now)
             return
         if latest.command_frame is not None:
             frame = latest.command_frame
+            if self._camera_auto_arm_pending:
+                self.arbiter.arm(now=now)
+                self._camera_auto_arm_pending = False
             self.arbiter.ingest(SourceFrame(now, frame.sequence, "camera", frame.hand, frame.command))
 
     def _drain_events(self, now: float) -> None:
@@ -290,9 +295,15 @@ class OfficialRuntime:
             process.join(timeout=1.0)
         return process.exitcode, process.is_alive()
 
-    def run(self, *, max_frames: int | None = None) -> RuntimeResult:
+    def run(
+        self, *, max_frames: int | None = None, max_camera_frames: int | None = None
+    ) -> RuntimeResult:
         if max_frames is not None and max_frames < 1:
             raise ValueError("max_frames must be positive or None")
+        if max_camera_frames is not None and max_camera_frames < 1:
+            raise ValueError("max_camera_frames must be positive or None")
+        if max_camera_frames is not None and self.config.input != "camera":
+            raise ValueError("max_camera_frames requires camera input")
         frames = 0
         final_time = 0.0
         last_decision = self.arbiter.tick(0.0)
@@ -347,6 +358,8 @@ class OfficialRuntime:
                     RuntimeSnapshot(final_time, last_decision.command, self.last_tactile, self.last_camera),
                 )
                 frames += 1
+                if max_camera_frames is not None and self.camera_updates >= max_camera_frames:
+                    break
                 if self.config.real_time:
                     time.sleep(self.backend.time_step)
         finally:
@@ -362,4 +375,5 @@ class OfficialRuntime:
             frames, final_time, self.mapper.profile, False, self.backend.backend_name,
             exitcode, alive, last_decision.command, last_decision.hold,
             last_decision.estopped, last_decision.armed, camera_exitcode, camera_alive,
+            self.camera_updates,
         )

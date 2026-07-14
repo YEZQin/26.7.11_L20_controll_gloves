@@ -45,7 +45,10 @@ def validate_camera_environment(hand: str, model: Path) -> None:
         raise RuntimeError("camera dependency version could not be read")
     verify_hand_model(model)
     command = build_wsl_command(hand, Path(__file__).resolve().parents[2]) + ["--validate"]
-    completed = subprocess.run(command, text=True, capture_output=True, timeout=60.0, check=False)
+    completed = subprocess.run(
+        command, text=True, encoding="utf-8", errors="replace",
+        capture_output=True, timeout=60.0, check=False,
+    )
     if completed.returncode:
         detail = completed.stderr.strip() or completed.stdout.strip() or "unknown WSL failure"
         raise RuntimeError(f"WSL dex-retargeting validation failed: {detail}")
@@ -150,10 +153,11 @@ def dispatch(args: argparse.Namespace) -> int:
                 hand=args.hand, input="camera", camera=str(args.video), camera_model=args.model,
                 camera_auto_arm=True, viewer=False, gui=False, real_time=True,
             )
-        ).run(max_frames=args.frames)
+        ).run(max_frames=None, max_camera_frames=args.frames)
         moved = any(abs(value - 255.0) > 1e-6 for value in result.final_command.values)
         print(
-            f"frames={result.frames} moved={str(moved).lower()} camera_alive={str(result.camera_alive).lower()} "
+            f"camera_frames={result.camera_frames} sim_frames={result.frames} "
+            f"moved={str(moved).lower()} camera_alive={str(result.camera_alive).lower()} "
             f"backend={result.backend} hardware_output=false"
         )
         return 0

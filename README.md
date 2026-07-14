@@ -1,6 +1,8 @@
 # 官方 L20 遥操与传感 GUI（新分支）
 
-本分支新增 `l20_official` 平台：使用官方 L20 URDF/MJCF、SDK 20 槽协议、MuJoCo 模型窗口、四页 Qt 控制站、五指 `12×6` 触觉图、原始轨迹、UDP 数据手套输入和可选 ROS2 输入。旧的 `l20_sim` 代码与命令完整保留。
+本分支新增 `l20_official` 平台：使用官方 L20 URDF/MJCF、SDK 20 槽协议、MuJoCo 模型窗口、五页 Qt 控制站、五指 `12×6` 触觉图、原始轨迹、UDP 数据手套、摄像头遥操和可选 ROS2 输入。旧的 `l20_sim` 代码与命令完整保留。
+
+摄像头 + MediaPipe + dex-retargeting 使用方法见 [L20 摄像头遥操使用说明](docs/camera-dex-retargeting-usage.md)。
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\setup_windows.ps1
