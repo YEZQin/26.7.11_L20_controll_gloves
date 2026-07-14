@@ -35,6 +35,14 @@ def _frozen_points(value: object, shape: tuple[int, int]) -> np.ndarray:
     return array
 
 
+def _frozen_display_points(value: object) -> np.ndarray:
+    array = np.array(value, dtype=np.float32, copy=True)
+    if array.shape not in {(0, 2), (21, 2)} or not np.isfinite(array).all():
+        raise ValueError("display landmarks must be finite 0x2 or 21x2")
+    array.setflags(write=False)
+    return array
+
+
 @dataclass(frozen=True, slots=True)
 class CameraImageFrame:
     timestamp: float
@@ -127,7 +135,7 @@ class CameraDisplayFrame:
         if not math.isfinite(self.timestamp):
             raise ValueError("timestamp must be finite")
         object.__setattr__(self, "image_rgb", _frozen_image(self.image_rgb))
-        object.__setattr__(self, "image_landmarks", _frozen_points(self.image_landmarks, (21, 2)))
+        object.__setattr__(self, "image_landmarks", _frozen_display_points(self.image_landmarks))
 
     @property
     def landmark_count(self) -> int:

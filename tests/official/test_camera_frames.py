@@ -65,6 +65,7 @@ def test_display_frame_validates_diagnostics_and_landmark_count() -> None:
     )
     display = CameraDisplayFrame(3.0, image(), np.zeros((21, 2)), diagnostics)
     assert display.landmark_count == 21
+    lost = CameraDisplayFrame(3.1, image(), np.empty((0, 2)), diagnostics)
+    assert lost.landmark_count == 0
     with pytest.raises(ValueError, match="confidence"):
         CameraDiagnostics("camera:0", "TRACKING", True, 30, 30, 30, 20, "right", 1.1)
-

@@ -15,6 +15,7 @@ import numpy as np
 from l20_sim.mujoco_backend import MujocoBackend
 
 from .arbitration import CommandSmoother, ControlArbiter
+from .camera_teleop import CameraWorkerConfig, CameraWorkerUpdate, run_camera_worker
 from .dashboard_model import DashboardState
 from .frames import ControlMode, RuntimeSnapshot, SafetyEvent, SourceFrame
 from .glove import GloveReplay, GloveRetargeter, UdpGloveReceiver
@@ -34,12 +35,17 @@ class RuntimeConfig:
     replay_path: Path | None = None
     tactile_replay_path: Path | None = None
     real_time: bool = False
+    camera: str = "0"
+    camera_model: Path | None = None
+    camera_width: int = 1280
+    camera_height: int = 720
+    camera_auto_arm: bool = False
 
     def __post_init__(self) -> None:
         if self.hand not in {"left", "right"}:
             raise ValueError("hand must be left or right")
-        if self.input not in {"manual", "glove", "replay", "ros2"}:
-            raise ValueError("input must be manual, glove, replay or ros2")
+        if self.input not in {"manual", "glove", "replay", "camera", "ros2"}:
+            raise ValueError("input must be manual, glove, replay, camera or ros2")
         if self.tactile not in {"simulated", "replay", "ros2"}:
             raise ValueError("tactile must be simulated, replay or ros2")
         if not 0 <= self.glove_port <= 65535:
@@ -48,6 +54,8 @@ class RuntimeConfig:
             raise ValueError("replay input requires replay_path")
         if self.tactile == "replay" and self.tactile_replay_path is None:
             raise ValueError("replay tactile requires tactile_replay_path")
+        if self.camera_width < 1 or self.camera_height < 1:
+            raise ValueError("camera dimensions must be positive")
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,6 +70,9 @@ class RuntimeResult:
     final_command: OfficialCommand20
     hold: bool
     estopped: bool
+    armed: bool = False
+    camera_exitcode: int | None = None
+    camera_alive: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,9 +111,11 @@ class OfficialRuntime:
         *,
         dashboard_target: Callable[[RuntimeQueues, DashboardState], int] = _default_dashboard_target,
         backend: MujocoBackend | None = None,
+        camera_target: Callable[[CameraWorkerConfig, Any, Any], None] = run_camera_worker,
     ) -> None:
         self.config = config
         self.dashboard_target = dashboard_target
+        self.camera_target = camera_target
         self.backend = backend or MujocoBackend(config.hand, gui=config.viewer)
         self.mapper = OfficialL20Mapper.for_hand(config.hand)
         self.safe_command = OfficialCommand20.from_values([255] * 20)
@@ -112,16 +125,23 @@ class OfficialRuntime:
             "manual": ControlMode.MANUAL,
             "glove": ControlMode.GLOVE,
             "replay": ControlMode.CSV,
+            "camera": ControlMode.CAMERA,
             "ros2": ControlMode.ROS2,
         }[config.input]
         self.arbiter.select_mode(mode, now=0.0)
         if mode in {ControlMode.GLOVE, ControlMode.ROS2}:
+            self.arbiter.arm(now=0.0)
+        if mode is ControlMode.CAMERA and config.camera_auto_arm:
             self.arbiter.arm(now=0.0)
         self._context = multiprocessing.get_context("spawn")
         self.queues = RuntimeQueues(
             self._context.Queue(maxsize=1), self._context.Queue(), self._context.Queue(maxsize=1)
         )
         self.dashboard_process: Any | None = None
+        self.camera_queue = self._context.Queue(maxsize=1)
+        self.camera_stop = self._context.Event()
+        self.camera_process: Any | None = None
+        self.last_camera: Any | None = None
         self.glove_receiver: UdpGloveReceiver | None = None
         self.glove_retargeter = GloveRetargeter()
         self.sequence = 0
@@ -138,6 +158,44 @@ class OfficialRuntime:
             name="l20-official-dashboard",
         )
         self.dashboard_process.start()
+
+    def _start_camera(self) -> None:
+        if self.config.input != "camera":
+            return
+        root = Path(__file__).resolve().parents[2]
+        worker_config = CameraWorkerConfig(
+            hand=self.config.hand,
+            source=self.config.camera,
+            model_path=self.config.camera_model or root / "assets" / "models" / "hand_landmarker.task",
+            width=self.config.camera_width,
+            height=self.config.camera_height,
+            project_root=root,
+        )
+        self.camera_process = self._context.Process(
+            target=self.camera_target,
+            args=(worker_config, self.camera_queue, self.camera_stop),
+            name="l20-camera-teleop",
+        )
+        self.camera_process.start()
+
+    def _poll_camera(self, now: float) -> None:
+        latest: CameraWorkerUpdate | None = None
+        while True:
+            try:
+                item = self.camera_queue.get_nowait()
+            except Empty:
+                break
+            if isinstance(item, CameraWorkerUpdate):
+                latest = item
+        if latest is None:
+            return
+        self.last_camera = latest.display
+        if latest.fatal:
+            self.arbiter.handle(SafetyEvent.DISARM, now=now)
+            return
+        if latest.command_frame is not None:
+            frame = latest.command_frame
+            self.arbiter.ingest(SourceFrame(now, frame.sequence, "camera", frame.hand, frame.command))
 
     def _drain_events(self, now: float) -> None:
         while True:
@@ -221,6 +279,17 @@ class OfficialRuntime:
             process.join(timeout=1.0)
         return process.exitcode, process.is_alive()
 
+    def _shutdown_camera(self) -> tuple[int | None, bool]:
+        process = self.camera_process
+        if process is None:
+            return None, False
+        self.camera_stop.set()
+        process.join(timeout=3.0)
+        if process.is_alive():
+            process.terminate()
+            process.join(timeout=1.0)
+        return process.exitcode, process.is_alive()
+
     def run(self, *, max_frames: int | None = None) -> RuntimeResult:
         if max_frames is not None and max_frames < 1:
             raise ValueError("max_frames must be positive or None")
@@ -228,6 +297,7 @@ class OfficialRuntime:
         final_time = 0.0
         last_decision = self.arbiter.tick(0.0)
         self._start_dashboard()
+        self._start_camera()
         if self.config.input == "glove":
             self.glove_receiver = UdpGloveReceiver(self.config.glove_host, self.config.glove_port)
         try:
@@ -245,6 +315,7 @@ class OfficialRuntime:
                 self._drain_manual(now)
                 self._poll_glove(now)
                 self._poll_replay(now)
+                self._poll_camera(now)
                 last_decision = self.arbiter.tick(now)
                 if last_decision.estopped or last_decision.hold:
                     self.backend.hold()
@@ -273,7 +344,7 @@ class OfficialRuntime:
                     self.last_tactile = tactile
                 _publish_latest(
                     self.queues.snapshots,
-                    RuntimeSnapshot(final_time, last_decision.command, self.last_tactile),
+                    RuntimeSnapshot(final_time, last_decision.command, self.last_tactile, self.last_camera),
                 )
                 frames += 1
                 if self.config.real_time:
@@ -281,13 +352,14 @@ class OfficialRuntime:
         finally:
             if self.glove_receiver is not None:
                 self.glove_receiver.close()
+            camera_exitcode, camera_alive = self._shutdown_camera()
             self.backend.shutdown()
             exitcode, alive = self._shutdown_dashboard()
-            for channel in (self.queues.snapshots, self.queues.events, self.queues.control):
+            for channel in (self.queues.snapshots, self.queues.events, self.queues.control, self.camera_queue):
                 channel.close()
                 channel.cancel_join_thread()
         return RuntimeResult(
             frames, final_time, self.mapper.profile, False, self.backend.backend_name,
             exitcode, alive, last_decision.command, last_decision.hold,
-            last_decision.estopped,
+            last_decision.estopped, last_decision.armed, camera_exitcode, camera_alive,
         )

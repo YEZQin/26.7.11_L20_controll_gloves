@@ -3,12 +3,15 @@ from __future__ import annotations
 import os
 from queue import Queue
 
+import numpy as np
+
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt5 import QtWidgets
 
 from l20_official.dashboard import ControlStationWindow, DashboardQueues
 from l20_official.dashboard_model import DashboardState
+from l20_official.camera_frames import CameraDiagnostics, CameraDisplayFrame
 from l20_official.frames import RuntimeSnapshot
 from l20_official.protocol import OfficialCommand20
 
@@ -21,11 +24,11 @@ def queues() -> DashboardQueues:
     return DashboardQueues(Queue(maxsize=1), Queue(), Queue(maxsize=1))
 
 
-def test_dashboard_has_four_tabs_and_twenty_sliders() -> None:
+def test_dashboard_has_five_tabs_and_twenty_sliders() -> None:
     application = app()
     window = ControlStationWindow(queues(), DashboardState.initial("right"))
     assert [window.tabs.tabText(i) for i in range(window.tabs.count())] == [
-        "关节控制", "触觉传感", "原始轨迹", "遥操作与诊断"
+        "关节控制", "触觉传感", "原始轨迹", "遥操作与诊断", "摄像头遥操"
     ]
     assert len(window.joint_sliders) == 20
     assert all(not window.joint_sliders[i].isEnabled() for i in range(11, 15))
@@ -75,5 +78,20 @@ def test_runtime_snapshot_updates_raw_trajectory() -> None:
     channel.snapshots.put(RuntimeSnapshot(0.25, OfficialCommand20.from_values([20] * 20), None))
     window._consume_snapshots()
     assert tuple(window.trajectory_history[0]) == (20.0,)
+    window.close()
+    application.processEvents()
+
+
+def test_camera_snapshot_renders_image_landmarks_and_service_status() -> None:
+    application = app()
+    channel = queues()
+    window = ControlStationWindow(channel, DashboardState.initial("right"))
+    diagnostics = CameraDiagnostics("camera:0", "TRACKING", True, 30, 29, 28, 12, "right", 0.95)
+    camera = CameraDisplayFrame(0.25, np.zeros((24, 32, 3), np.uint8), np.zeros((21, 2)), diagnostics)
+    channel.snapshots.put(RuntimeSnapshot(0.25, OfficialCommand20.from_values([20] * 20), None, camera))
+    window._consume_snapshots()
+    assert window.camera_image.pixmap() is not None
+    assert "21/21" in window.camera_status.text()
+    assert "WSL READY" in window.camera_status.text()
     window.close()
     application.processEvents()

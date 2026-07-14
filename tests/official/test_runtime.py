@@ -3,6 +3,10 @@ from __future__ import annotations
 from pathlib import Path
 
 from l20_official.runtime import OfficialRuntime, RuntimeConfig
+from l20_official.camera_frames import CameraDiagnostics
+from l20_official.camera_teleop import CameraWorkerUpdate
+from l20_official.frames import SourceFrame
+from l20_official.protocol import OfficialCommand20
 
 
 def short_dashboard(_queues, _state) -> int:
@@ -50,3 +54,29 @@ def test_tactile_replay_configuration_requires_sample_path() -> None:
     path = Path(__file__).parents[2] / "data" / "tactile_sample.jsonl"
     config = RuntimeConfig(hand="right", tactile="replay", tactile_replay_path=path)
     assert config.tactile_replay_path == path
+
+
+def test_camera_runtime_ingests_worker_command_at_runtime_clock() -> None:
+    runtime = OfficialRuntime(
+        RuntimeConfig(hand="right", input="camera", camera_auto_arm=True),
+        camera_target=lambda *_args: None,
+    )
+    diagnostics = CameraDiagnostics("camera:0", "TRACKING", True, 30, 30, 30, 4, "right", 0.9)
+    wanted = OfficialCommand20.from_values([20] * 20)
+    runtime.camera_queue.put(
+        CameraWorkerUpdate(SourceFrame(1000.0, 3, "camera", "right", wanted), None, diagnostics)
+    )
+    runtime._poll_camera(now=0.02)
+    assert runtime.arbiter.tick(0.02).command == wanted
+
+
+def test_camera_fatal_update_disarms_and_holds() -> None:
+    runtime = OfficialRuntime(
+        RuntimeConfig(hand="right", input="camera", camera_auto_arm=True),
+        camera_target=lambda *_args: None,
+    )
+    diagnostics = CameraDiagnostics("camera:0", "FATAL", False, 0, 0, 0, 0, None, 0, "pin exited")
+    runtime.camera_queue.put(CameraWorkerUpdate(None, None, diagnostics, "pin exited"))
+    runtime._poll_camera(now=0.02)
+    decision = runtime.arbiter.tick(0.02)
+    assert decision.hold and not decision.armed

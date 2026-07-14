@@ -8,10 +8,11 @@ from queue import Empty, Full
 from typing import Any
 
 import numpy as np
-from PyQt5 import QtCore, QtWidgets
+from PyQt5 import QtCore, QtGui, QtWidgets
 import pyqtgraph as pg
 
 from .dashboard_model import DashboardReducer, DashboardState
+from .camera_frames import CameraDisplayFrame
 from .frames import RuntimeSnapshot, SafetyEvent
 from .tactile import FINGERS, TactileFrame, display_matrix
 
@@ -59,6 +60,7 @@ class ControlStationWindow(QtWidgets.QMainWindow):
         self._build_tactile_tab()
         self._build_trajectory_tab()
         self._build_diagnostics_tab(state)
+        self._build_camera_tab()
         self.control_timer = QtCore.QTimer(self)
         self.control_timer.setSingleShot(True)
         self.control_timer.setInterval(33)
@@ -147,6 +149,18 @@ class ControlStationWindow(QtWidgets.QMainWindow):
         layout.addStretch(1)
         self.tabs.addTab(page, "遥操作与诊断")
 
+    def _build_camera_tab(self) -> None:
+        page = QtWidgets.QWidget()
+        layout = QtWidgets.QVBoxLayout(page)
+        self.camera_image = QtWidgets.QLabel("等待摄像头数据")
+        self.camera_image.setAlignment(QtCore.Qt.AlignCenter)
+        self.camera_image.setMinimumSize(640, 360)
+        self.camera_status = QtWidgets.QLabel("CAMERA IDLE / WSL NOT READY / DISARMED")
+        self.camera_status.setWordWrap(True)
+        layout.addWidget(self.camera_image, 1)
+        layout.addWidget(self.camera_status)
+        self.tabs.addTab(page, "摄像头遥操")
+
     def _slider_changed(self, slot: int, value: int) -> None:
         self.reducer.slider_event(slot, value)
         self.joint_values[slot].setText(str(value))
@@ -175,6 +189,27 @@ class ControlStationWindow(QtWidgets.QMainWindow):
             self.trajectory_history[slot].append(value)
             self.trajectory_curves[slot].setData(tuple(self.trajectory_times), tuple(self.trajectory_history[slot]))
 
+    def update_camera(self, frame: CameraDisplayFrame) -> None:
+        rgb = np.ascontiguousarray(frame.image_rgb)
+        height, width = rgb.shape[:2]
+        image = QtGui.QImage(
+            rgb.data, width, height, int(rgb.strides[0]), QtGui.QImage.Format_RGB888
+        ).copy()
+        pixmap = QtGui.QPixmap.fromImage(image).scaled(
+            self.camera_image.size(), QtCore.Qt.KeepAspectRatio, QtCore.Qt.SmoothTransformation
+        )
+        self.camera_image.setPixmap(pixmap)
+        item = frame.diagnostics
+        service = "WSL READY" if item.service_ready else "WSL NOT READY"
+        hand = item.handedness or "none"
+        self.camera_status.setText(
+            f"{item.status} / {service} / landmarks={frame.landmark_count}/21 / "
+            f"hand={hand} confidence={item.confidence:.2f}\n"
+            f"capture={item.capture_fps:.1f} FPS landmark={item.landmark_fps:.1f} FPS "
+            f"retarget={item.retarget_fps:.1f} FPS latency={item.latency_ms:.1f} ms\n"
+            f"source={item.source} {item.error}".rstrip()
+        )
+
     def _consume_snapshots(self) -> None:
         missing = object()
         latest: object = missing
@@ -189,6 +224,8 @@ class ControlStationWindow(QtWidgets.QMainWindow):
             self.update_trajectory(latest.timestamp, latest.command.values)
             if isinstance(latest.tactile, TactileFrame):
                 self.update_tactile(latest.tactile)
+            if isinstance(latest.camera, CameraDisplayFrame):
+                self.update_camera(latest.camera)
         elif isinstance(latest, TactileFrame):
             self.update_tactile(latest)
         elif latest is None:
