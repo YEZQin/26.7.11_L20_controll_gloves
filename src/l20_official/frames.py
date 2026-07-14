@@ -15,6 +15,7 @@ class ControlMode(str, Enum):
     PRESET = "preset"
     CSV = "csv"
     GLOVE = "glove"
+    CAMERA = "camera"
     ROS2 = "ros2"
 
 
@@ -61,3 +62,4 @@ class RuntimeSnapshot:
     timestamp: float
     command: OfficialCommand20
     tactile: Any | None = None
+    camera: Any | None = None

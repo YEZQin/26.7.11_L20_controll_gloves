@@ -6,6 +6,9 @@ from .frames import ControlDecision, ControlMode, SafetyEvent, SourceFrame
 from .protocol import OfficialCommand20
 
 
+WATCHDOG_MODES = frozenset({ControlMode.GLOVE, ControlMode.CAMERA, ControlMode.ROS2})
+
+
 class CommandSmoother:
     """Bound raw-command velocity so MuJoCo never receives step discontinuities."""
 
@@ -88,7 +91,7 @@ class ControlArbiter:
     def ingest(self, frame: SourceFrame) -> bool:
         if self.estopped or frame.source != self.mode.value:
             return False
-        if self.mode in {ControlMode.GLOVE, ControlMode.ROS2} and not self.armed:
+        if self.mode in WATCHDOG_MODES and not self.armed:
             return False
         previous = self._last_source_state.get(frame.source)
         if previous is not None and (frame.sequence <= previous[0] or frame.timestamp <= previous[1]):
@@ -103,7 +106,7 @@ class ControlArbiter:
     def tick(self, now: float) -> ControlDecision:
         if (
             not self.estopped
-            and self.mode in {ControlMode.GLOVE, ControlMode.ROS2}
+            and self.mode in WATCHDOG_MODES
             and self.armed
             and self.last_frame_at is not None
             and now - self.last_frame_at > self.watchdog_seconds

@@ -36,6 +36,17 @@ def test_glove_watchdog_holds_and_disarms() -> None:
     assert not result.armed
 
 
+def test_camera_requires_arm_and_disarms_after_150ms() -> None:
+    arbiter = ControlArbiter(command(255), watchdog_seconds=0.150)
+    arbiter.select_mode(ControlMode.CAMERA, now=0.0)
+    assert not arbiter.ingest(frame("camera", 0.01, 1, 20))
+    arbiter.arm(now=0.01)
+    assert arbiter.ingest(frame("camera", 0.02, 2, 20))
+    result = arbiter.tick(0.171)
+    assert result.hold
+    assert not result.armed
+
+
 def test_estop_has_priority_and_requires_explicit_reset() -> None:
     arbiter = ControlArbiter(command(255))
     arbiter.select_mode(ControlMode.GLOVE, now=1.0)
