@@ -21,4 +21,5 @@ data/logs/
 *.jsonl
 !data/glove_sample.jsonl
 !data/tactile_sample.jsonl
+!data/camera_landmarks_sample.jsonl
 .upstream/

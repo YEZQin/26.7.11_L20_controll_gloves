@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Any, Callable
+import hashlib
+import json
+import urllib.request
 
 import numpy as np
 
@@ -16,6 +19,44 @@ OPERATOR2MANO_RIGHT = np.array(
 OPERATOR2MANO_LEFT = np.array(
     ((0, 0, -1), (1, 0, 0), (0, -1, 0)), dtype=np.float32
 )
+
+
+def _default_root() -> Path:
+    return Path(__file__).resolve().parents[2]
+
+
+def camera_asset_manifest(path: Path | None = None) -> dict[str, Any]:
+    manifest_path = path or _default_root() / "config" / "camera_assets.json"
+    return json.loads(manifest_path.read_text(encoding="utf-8"))
+
+
+def verify_hand_model(model_path: Path, *, manifest_path: Path | None = None) -> None:
+    expected = camera_asset_manifest(manifest_path)["hand_landmarker"]
+    model = Path(model_path)
+    if not model.is_file():
+        raise ValueError(f"MediaPipe hand model is missing: {model}")
+    if model.stat().st_size != int(expected["size"]):
+        raise ValueError("MediaPipe model byte count mismatch")
+    digest = hashlib.sha256(model.read_bytes()).hexdigest()
+    if digest != expected["sha256"]:
+        raise ValueError("MediaPipe model SHA-256 mismatch")
+
+
+def install_hand_model(destination: Path) -> Path:
+    target = Path(destination)
+    expected = camera_asset_manifest()["hand_landmarker"]
+    if target.is_file():
+        verify_hand_model(target)
+        return target
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary = target.with_suffix(target.suffix + ".download")
+    try:
+        urllib.request.urlretrieve(expected["url"], temporary)
+        verify_hand_model(temporary)
+        temporary.replace(target)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return target
 
 
 def estimate_wrist_frame(keypoints: np.ndarray) -> np.ndarray:
@@ -62,6 +103,7 @@ def _default_image_factory(rgb: np.ndarray) -> Any:
 
 
 def create_landmarker(model_path: Path, *, num_hands: int = 2) -> Any:
+    verify_hand_model(model_path)
     try:
         import mediapipe as mp
     except ImportError as exc:
@@ -149,4 +191,3 @@ class MediaPipeHandAdapter:
 
     def __exit__(self, *_args: object) -> None:
         self.close()
-

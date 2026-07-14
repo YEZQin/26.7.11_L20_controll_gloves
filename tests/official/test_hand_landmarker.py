@@ -12,7 +12,11 @@ from l20_official.hand_landmarker import (
     OPERATOR2MANO_RIGHT,
     estimate_wrist_frame,
     normalize_to_mano,
+    verify_hand_model,
 )
+import hashlib
+import json
+from pathlib import Path
 
 
 @dataclass
@@ -113,4 +117,15 @@ def test_video_timestamps_are_strictly_increasing_and_close_propagates() -> None
     assert detector.timestamps[1] > detector.timestamps[0]
     adapter.close()
     assert detector.closed
+
+
+def test_model_verifier_uses_manifest_size_and_digest(tmp_path: Path) -> None:
+    model = tmp_path / "model.task"
+    model.write_bytes(b"model")
+    manifest = tmp_path / "assets.json"
+    manifest.write_text(json.dumps({"hand_landmarker": {"size": 5, "sha256": hashlib.sha256(b"model").hexdigest()}}))
+    verify_hand_model(model, manifest_path=manifest)
+    model.write_bytes(b"wrong")
+    with pytest.raises(ValueError, match="SHA-256"):
+        verify_hand_model(model, manifest_path=manifest)
 

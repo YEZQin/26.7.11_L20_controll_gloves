@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 import socket
+import subprocess
 import sys
 from typing import Sequence
 
@@ -12,6 +13,8 @@ from .glove import GloveReplay, UdpGloveReceiver
 from .manifest import OfficialManifest
 from .runtime import OfficialRuntime, RuntimeConfig
 from .tactile import TactileReplay
+from .dex_service import build_wsl_command
+from .hand_landmarker import install_hand_model, verify_hand_model
 
 
 def _non_negative(value: str) -> int:
@@ -19,6 +22,33 @@ def _non_negative(value: str) -> int:
     if number < 0:
         raise argparse.ArgumentTypeError("value must be non-negative")
     return number
+
+
+def _positive(value: str) -> int:
+    number = int(value)
+    if number < 1:
+        raise argparse.ArgumentTypeError("value must be positive")
+    return number
+
+
+def _default_camera_model() -> Path:
+    return Path(__file__).resolve().parents[2] / "assets" / "models" / "hand_landmarker.task"
+
+
+def validate_camera_environment(hand: str, model: Path) -> None:
+    try:
+        import cv2
+        import mediapipe
+    except ImportError as exc:
+        raise RuntimeError("camera dependencies are missing; install .[camera]") from exc
+    if not cv2.__version__ or not mediapipe.__version__:
+        raise RuntimeError("camera dependency version could not be read")
+    verify_hand_model(model)
+    command = build_wsl_command(hand, Path(__file__).resolve().parents[2]) + ["--validate"]
+    completed = subprocess.run(command, text=True, capture_output=True, timeout=60.0, check=False)
+    if completed.returncode:
+        detail = completed.stderr.strip() or completed.stdout.strip() or "unknown WSL failure"
+        raise RuntimeError(f"WSL dex-retargeting validation failed: {detail}")
 
 
 def parser() -> argparse.ArgumentParser:
@@ -29,7 +59,7 @@ def parser() -> argparse.ArgumentParser:
 
     gui = commands.add_parser("gui", help="打开 MuJoCo 模型窗口与四页控制站")
     gui.add_argument("--hand", choices=("left", "right"), default="right")
-    gui.add_argument("--input", choices=("manual", "glove", "replay", "ros2"), default="manual")
+    gui.add_argument("--input", choices=("manual", "glove", "replay", "camera", "ros2"), default="manual")
     gui.add_argument("--replay-path", type=Path)
     gui.add_argument("--tactile", choices=("simulated", "replay", "ros2"), default="simulated")
     gui.add_argument("--tactile-replay-path", type=Path)
@@ -39,6 +69,23 @@ def parser() -> argparse.ArgumentParser:
     gui.add_argument("--viewer", action=argparse.BooleanOptionalAction, default=True)
     gui.add_argument("--dashboard", action=argparse.BooleanOptionalAction, default=True)
     gui.add_argument("--real-time", action=argparse.BooleanOptionalAction, default=True)
+    gui.add_argument("--camera", default="0")
+    gui.add_argument("--camera-model", type=Path)
+    gui.add_argument("--camera-width", type=_positive, default=1280)
+    gui.add_argument("--camera-height", type=_positive, default=720)
+
+    camera_validate = commands.add_parser("camera-validate", help="校验摄像头、MediaPipe 与 WSL 优化器")
+    camera_validate.add_argument("--hand", choices=("left", "right", "both"), default="both")
+    camera_validate.add_argument("--model", type=Path, default=_default_camera_model())
+
+    camera_install = commands.add_parser("camera-model-install", help="下载并校验 MediaPipe 手模型")
+    camera_install.add_argument("--destination", type=Path, default=_default_camera_model())
+
+    camera_smoke = commands.add_parser("camera-smoke", help="使用有限视频帧校验摄像头遥操链")
+    camera_smoke.add_argument("--hand", choices=("left", "right"), default="right")
+    camera_smoke.add_argument("--video", type=Path, required=True)
+    camera_smoke.add_argument("--frames", type=_positive, default=300)
+    camera_smoke.add_argument("--model", type=Path, default=_default_camera_model())
 
     listen = commands.add_parser("glove-listen", help="仅校验并显示 UDP 数据手套帧")
     listen.add_argument("--host", default="127.0.0.1")
@@ -85,6 +132,31 @@ def _run_runtime(config: RuntimeConfig, frames: int) -> int:
 def dispatch(args: argparse.Namespace) -> int:
     if args.command == "validate":
         return _validate(args.hand)
+    if args.command == "camera-model-install":
+        path = install_hand_model(args.destination)
+        print(f"model={path} verified=true hardware_output=false")
+        return 0
+    if args.command == "camera-validate":
+        hands = ("left", "right") if args.hand == "both" else (args.hand,)
+        for hand in hands:
+            validate_camera_environment(hand, args.model)
+            print(f"{hand}: camera=true mediapipe=true wsl=true q16=16 hardware_output=false")
+        return 0
+    if args.command == "camera-smoke":
+        if not args.video.is_file():
+            raise ValueError(f"camera smoke video does not exist: {args.video}")
+        result = OfficialRuntime(
+            RuntimeConfig(
+                hand=args.hand, input="camera", camera=str(args.video), camera_model=args.model,
+                camera_auto_arm=True, viewer=False, gui=False, real_time=True,
+            )
+        ).run(max_frames=args.frames)
+        moved = any(abs(value - 255.0) > 1e-6 for value in result.final_command.values)
+        print(
+            f"frames={result.frames} moved={str(moved).lower()} camera_alive={str(result.camera_alive).lower()} "
+            f"backend={result.backend} hardware_output=false"
+        )
+        return 0
     if args.command == "gui":
         if args.input == "replay" and args.replay_path is None:
             raise ValueError("gui --input replay requires --replay-path")
@@ -95,7 +167,8 @@ def dispatch(args: argparse.Namespace) -> int:
                 hand=args.hand, gui=args.dashboard, viewer=args.viewer, input=args.input,
                 tactile=args.tactile, glove_host=args.glove_host, glove_port=args.glove_port,
                 replay_path=args.replay_path, tactile_replay_path=args.tactile_replay_path,
-                real_time=args.real_time,
+                real_time=args.real_time, camera=args.camera, camera_model=args.camera_model,
+                camera_width=args.camera_width, camera_height=args.camera_height,
             ),
             args.frames,
         )

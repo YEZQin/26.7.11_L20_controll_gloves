@@ -19,6 +19,10 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest==8.4.1"]
+camera = [
+  "mediapipe==0.10.35",
+  "opencv-contrib-python==4.13.0.92",
+]
 
 [project.scripts]
 l20-sim = "l20_sim.cli:main"
@@ -35,7 +39,7 @@ where = ["src"]
 "share/l20_sim_platform/assets/l20/left/meshes" = ["assets/l20/left/meshes/*.STL"]
 "share/l20_sim_platform/assets/l20/right" = ["assets/l20/right/*.urdf", "assets/l20/right/*.xml"]
 "share/l20_sim_platform/assets/l20/right/meshes" = ["assets/l20/right/meshes/*.STL"]
-"share/l20_sim_platform/config" = ["config/*.json"]
+"share/l20_sim_platform/config" = ["config/*.json", "config/*.yaml"]
 "share/l20_sim_platform/data" = ["data/*.json", "data/*.csv", "data/*.jsonl"]
 "share/l20_sim_platform/licenses" = ["LICENSE", "LICENSES/*"]
 

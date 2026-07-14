@@ -29,7 +29,7 @@ def build_wsl_command(hand: str, project_root: Path) -> list[str]:
     linux_root = windows_to_wsl_path(project_root)
     return [
         "wsl.exe", "-d", "Ubuntu-22.04", "--cd", linux_root,
-        "./.wsl-camera/bin/python", "-m", "l20_official.wsl_retarget_service",
+        "env", "PYTHONPATH=src", "./.wsl-camera/bin/python", "-m", "l20_official.wsl_retarget_service",
         "--hand", hand,
     ]
 
