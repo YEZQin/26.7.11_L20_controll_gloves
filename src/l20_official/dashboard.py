@@ -1,4 +1,4 @@
-"""Four-tab PyQt control station for official L20 simulation and sensors."""
+"""Five-tab PyQt control station for official L20 simulation and sensors."""
 
 from __future__ import annotations
 
@@ -22,6 +22,7 @@ class DashboardQueues:
     snapshots: Any
     events: Any
     control: Any
+    camera: Any | None = None
 
 
 def publish_latest(channel: Any, value: object) -> None:
@@ -157,8 +158,13 @@ class ControlStationWindow(QtWidgets.QMainWindow):
         self.camera_image.setMinimumSize(640, 360)
         self.camera_status = QtWidgets.QLabel("CAMERA IDLE / WSL NOT READY / DISARMED")
         self.camera_status.setWordWrap(True)
+        self.camera_arm_button = QtWidgets.QPushButton("武装摄像头遥操")
+        self.camera_arm_button.clicked.connect(
+            lambda _checked=False: self.queues.events.put(SafetyEvent.ARM)
+        )
         layout.addWidget(self.camera_image, 1)
         layout.addWidget(self.camera_status)
+        layout.addWidget(self.camera_arm_button)
         self.tabs.addTab(page, "摄像头遥操")
 
     def _slider_changed(self, slot: int, value: int) -> None:
@@ -218,8 +224,6 @@ class ControlStationWindow(QtWidgets.QMainWindow):
                 latest = self.queues.snapshots.get_nowait()
             except Empty:
                 break
-        if latest is missing:
-            return
         if isinstance(latest, RuntimeSnapshot):
             self.update_trajectory(latest.timestamp, latest.command.values)
             if isinstance(latest.tactile, TactileFrame):
@@ -231,6 +235,16 @@ class ControlStationWindow(QtWidgets.QMainWindow):
         elif latest is None:
             self.close()
             QtWidgets.QApplication.instance().quit()
+            return
+        if self.queues.camera is not None:
+            camera: object = missing
+            while True:
+                try:
+                    camera = self.queues.camera.get_nowait()
+                except Empty:
+                    break
+            if isinstance(camera, CameraDisplayFrame):
+                self.update_camera(camera)
 
 
 def run_dashboard(queues: DashboardQueues, state: DashboardState) -> int:

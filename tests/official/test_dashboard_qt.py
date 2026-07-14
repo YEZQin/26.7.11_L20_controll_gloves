@@ -21,7 +21,7 @@ def app() -> QtWidgets.QApplication:
 
 
 def queues() -> DashboardQueues:
-    return DashboardQueues(Queue(maxsize=1), Queue(), Queue(maxsize=1))
+    return DashboardQueues(Queue(maxsize=1), Queue(), Queue(maxsize=1), Queue(maxsize=1))
 
 
 def test_dashboard_has_five_tabs_and_twenty_sliders() -> None:
@@ -93,5 +93,28 @@ def test_camera_snapshot_renders_image_landmarks_and_service_status() -> None:
     assert window.camera_image.pixmap() is not None
     assert "21/21" in window.camera_status.text()
     assert "WSL READY" in window.camera_status.text()
+    window.close()
+    application.processEvents()
+
+
+def test_camera_queue_updates_without_a_runtime_snapshot() -> None:
+    application = app()
+    channel = queues()
+    window = ControlStationWindow(channel, DashboardState.initial("right"))
+    diagnostics = CameraDiagnostics("camera:0", "TRACKING", True, 30, 29, 28, 12, "right", 0.95)
+    camera = CameraDisplayFrame(0.25, np.zeros((24, 32, 3), np.uint8), np.zeros((21, 2)), diagnostics)
+    channel.camera.put(camera)
+    window._consume_snapshots()
+    assert window.camera_image.pixmap() is not None
+    window.close()
+    application.processEvents()
+
+
+def test_camera_tab_has_direct_arm_button() -> None:
+    application = app()
+    channel = queues()
+    window = ControlStationWindow(channel, DashboardState.initial("right"))
+    window.camera_arm_button.click()
+    assert channel.events.get_nowait().value == "arm"
     window.close()
     application.processEvents()

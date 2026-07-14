@@ -2,8 +2,12 @@ from __future__ import annotations
 
 import numpy as np
 
-from l20_official.camera_frames import CameraImageFrame, DexRetargetResult, HandLandmarkFrame
-from l20_official.camera_teleop import process_camera_frame
+from l20_official.camera_frames import (
+    CameraDiagnostics, CameraDisplayFrame, CameraImageFrame, DexRetargetResult,
+    HandLandmarkFrame,
+)
+from l20_official.camera_teleop import CameraRateTracker, CameraWorkerUpdate, process_camera_frame
+from l20_official.frames import SourceFrame
 from l20_official.protocol import OfficialL20Mapper, SDK_URDF_JOINT_TO_SLOT
 
 
@@ -68,3 +72,47 @@ def test_lost_or_wrong_hand_has_display_but_no_command() -> None:
     assert update.command_frame is None
     assert update.display is not None
     assert update.diagnostics.status == "WRONG_HAND"
+
+
+def test_rate_tracker_reports_actual_capture_landmark_and_retarget_rates() -> None:
+    diagnostics = CameraDiagnostics("camera:0", "TRACKING", True, 0, 0, 0, 4, "right", 0.9)
+    display = CameraDisplayFrame(
+        0.0, np.zeros((24, 32, 3), np.uint8), np.zeros((21, 2)), diagnostics
+    )
+    update = CameraWorkerUpdate(
+        SourceFrame(
+            0.0, 1, "camera", "right", OfficialL20Mapper.for_hand("right").to_command20(result().q16)
+        ),
+        display,
+        diagnostics,
+    )
+    tracker = CameraRateTracker()
+    tracker.apply(update, now=1.0)
+    measured = tracker.apply(update, now=1.1)
+    assert measured.diagnostics.capture_fps == 10.0
+    assert measured.diagnostics.landmark_fps == 10.0
+    assert measured.diagnostics.retarget_fps == 10.0
+    assert measured.display is not None
+    assert measured.display.diagnostics == measured.diagnostics
+
+
+def test_rate_tracker_expires_old_landmark_and_retarget_activity() -> None:
+    diagnostics = CameraDiagnostics("camera:0", "TRACKING_LOST", True, 0, 0, 0, 0, None, 0)
+    empty_display = CameraDisplayFrame(
+        3.2, np.zeros((24, 32, 3), np.uint8), np.empty((0, 2)), diagnostics
+    )
+    active = CameraWorkerUpdate(
+        SourceFrame(
+            0.0, 1, "camera", "right", OfficialL20Mapper.for_hand("right").to_command20(result().q16)
+        ),
+        CameraDisplayFrame(
+            0.0, np.zeros((24, 32, 3), np.uint8), np.zeros((21, 2)), diagnostics
+        ),
+        diagnostics,
+    )
+    tracker = CameraRateTracker()
+    tracker.apply(active, now=1.0)
+    tracker.apply(active, now=1.1)
+    expired = tracker.apply(CameraWorkerUpdate(None, empty_display, diagnostics), now=3.2)
+    assert expired.diagnostics.landmark_fps == 0.0
+    assert expired.diagnostics.retarget_fps == 0.0

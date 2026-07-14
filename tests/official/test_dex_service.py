@@ -100,6 +100,25 @@ def test_client_rejects_malformed_result_without_returning_command() -> None:
     client.close()
 
 
+def test_client_accepts_freshly_received_result_from_older_camera_frame() -> None:
+    process = FakeProcess(
+        output_lines(
+            {"type": "ready", "hand": "right"},
+            {"type": "result", "sequence": 3, "timestamp": 1.0, "hand": "right", "q16": q16()},
+        )
+    )
+    client = DexRetargetClient("right", timeout_seconds=0.150, popen=lambda *args, **kwargs: process)
+    client.start(timeout=0.5)
+    deadline = time.monotonic() + 0.5
+    result = None
+    while result is None and time.monotonic() < deadline:
+        result = client.poll_latest(now=10.0)
+        time.sleep(0.001)
+    assert result is not None
+    assert result.sequence == 3
+    client.close()
+
+
 def test_client_replaces_non_utf8_wsl_diagnostics() -> None:
     process = FakeProcess(output_lines({"type": "ready", "hand": "right"}))
     captured = {}

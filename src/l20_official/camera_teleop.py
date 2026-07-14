@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections import deque
+from dataclasses import dataclass, replace
 from pathlib import Path
 import time
 from typing import Any
@@ -42,6 +43,42 @@ class CameraWorkerUpdate:
     display: CameraDisplayFrame | None
     diagnostics: CameraDiagnostics
     fatal: str | None = None
+
+
+class CameraRateTracker:
+    def __init__(self, *, window_seconds: float = 2.0) -> None:
+        self.window_seconds = window_seconds
+        self._capture: deque[float] = deque(maxlen=60)
+        self._landmark: deque[float] = deque(maxlen=60)
+        self._retarget: deque[float] = deque(maxlen=60)
+
+    @staticmethod
+    def _fps(samples: deque[float]) -> float:
+        if len(samples) < 2 or samples[-1] <= samples[0]:
+            return 0.0
+        return round((len(samples) - 1) / (samples[-1] - samples[0]), 1)
+
+    def apply(self, update: CameraWorkerUpdate, *, now: float) -> CameraWorkerUpdate:
+        self._capture.append(now)
+        if update.display is not None and update.display.landmark_count:
+            self._landmark.append(now)
+        if update.command_frame is not None:
+            self._retarget.append(now)
+        cutoff = now - self.window_seconds
+        for samples in (self._capture, self._landmark, self._retarget):
+            while samples and samples[0] < cutoff:
+                samples.popleft()
+        diagnostics = replace(
+            update.diagnostics,
+            capture_fps=self._fps(self._capture),
+            landmark_fps=self._fps(self._landmark),
+            retarget_fps=self._fps(self._retarget),
+        )
+        display = (
+            replace(update.display, diagnostics=diagnostics)
+            if update.display is not None else None
+        )
+        return replace(update, display=display, diagnostics=diagnostics)
 
 
 def _diagnostics(
@@ -113,6 +150,7 @@ def run_camera_worker(config: CameraWorkerConfig, output_queue: Any, stop_event:
             dex = DexRetargetClient(config.hand, project_root=config.project_root)
             dex.start()
             mapper = OfficialL20Mapper.for_hand(config.hand)
+            rates = CameraRateTracker()
             period = 1.0 / config.fps
             while not stop_event.is_set():
                 started = time.monotonic()
@@ -121,10 +159,8 @@ def run_camera_worker(config: CameraWorkerConfig, output_queue: Any, stop_event:
                     diagnostics = _diagnostics(capture.description, "CAMERA_EOF", None, dex, error="camera source ended")
                     publish_latest(output_queue, CameraWorkerUpdate(None, None, diagnostics, "camera source ended"))
                     return
-                publish_latest(
-                    output_queue,
-                    process_camera_frame(image, adapter, dex, mapper, now=time.monotonic()),
-                )
+                update = process_camera_frame(image, adapter, dex, mapper, now=time.monotonic())
+                publish_latest(output_queue, rates.apply(update, now=time.monotonic()))
                 remaining = period - (time.monotonic() - started)
                 if remaining > 0:
                     stop_event.wait(remaining)

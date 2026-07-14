@@ -120,6 +120,7 @@ class DexRetargetClient:
             if kind == "ready":
                 _latest_put(self._ready, message)
             elif kind == "result":
+                message["_received_at"] = time.monotonic()
                 _latest_put(self._results, message)
             elif kind == "error":
                 self.last_error = str(message.get("error", "optimizer error"))
@@ -167,7 +168,8 @@ class DexRetargetClient:
                 raise ValueError("optimizer result hand mismatch")
             if result.sequence <= self._last_sequence or result.timestamp <= self._last_timestamp:
                 raise ValueError("stale optimizer result")
-            if now - result.timestamp > self.timeout_seconds:
+            received_at = float(latest.get("_received_at", time.monotonic()))
+            if time.monotonic() - received_at > self.timeout_seconds:
                 raise ValueError("optimizer result timed out")
         except (KeyError, TypeError, ValueError) as exc:
             self.last_error = str(exc)

@@ -81,6 +81,7 @@ class RuntimeQueues:
     snapshots: Any
     events: Any
     control: Any
+    camera: Any
 
 
 def _publish_latest(channel: Any, value: object) -> None:
@@ -135,7 +136,8 @@ class OfficialRuntime:
         self._camera_auto_arm_pending = mode is ControlMode.CAMERA and config.camera_auto_arm
         self._context = multiprocessing.get_context("spawn")
         self.queues = RuntimeQueues(
-            self._context.Queue(maxsize=1), self._context.Queue(), self._context.Queue(maxsize=1)
+            self._context.Queue(maxsize=1), self._context.Queue(), self._context.Queue(maxsize=1),
+            self._context.Queue(maxsize=1),
         )
         self.dashboard_process: Any | None = None
         self.camera_queue = self._context.Queue(maxsize=1)
@@ -192,6 +194,8 @@ class OfficialRuntime:
             return
         self.camera_updates += 1
         self.last_camera = latest.display
+        if latest.display is not None:
+            _publish_latest(self.queues.camera, latest.display)
         if latest.fatal:
             self.arbiter.handle(SafetyEvent.DISARM, now=now)
             return
@@ -355,7 +359,7 @@ class OfficialRuntime:
                     self.last_tactile = tactile
                 _publish_latest(
                     self.queues.snapshots,
-                    RuntimeSnapshot(final_time, last_decision.command, self.last_tactile, self.last_camera),
+                    RuntimeSnapshot(final_time, last_decision.command, self.last_tactile, None),
                 )
                 frames += 1
                 if max_camera_frames is not None and self.camera_updates >= max_camera_frames:
@@ -368,7 +372,10 @@ class OfficialRuntime:
             camera_exitcode, camera_alive = self._shutdown_camera()
             self.backend.shutdown()
             exitcode, alive = self._shutdown_dashboard()
-            for channel in (self.queues.snapshots, self.queues.events, self.queues.control, self.camera_queue):
+            for channel in (
+                self.queues.snapshots, self.queues.events, self.queues.control,
+                self.queues.camera, self.camera_queue,
+            ):
                 channel.close()
                 channel.cancel_join_thread()
         return RuntimeResult(
