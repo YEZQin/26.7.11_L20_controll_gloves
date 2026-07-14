@@ -14,6 +14,17 @@ def test_gui_accepts_camera_source_without_changing_default() -> None:
     assert cli.parser().parse_args(["gui"]).input == "manual"
 
 
+def test_gui_camera_auto_arm_reaches_runtime_config(monkeypatch) -> None:
+    captured = {}
+    monkeypatch.setattr(
+        cli, "_run_runtime",
+        lambda config, frames: captured.update(config=config, frames=frames) or 0,
+    )
+    assert cli.main(["gui", "--input", "camera", "--camera", "video.mp4", "--camera-auto-arm"]) == 0
+    assert captured["config"].camera == "video.mp4"
+    assert captured["config"].camera_auto_arm is True
+
+
 def test_camera_validate_dispatches_selected_hands(monkeypatch, capsys) -> None:
     seen: list[str] = []
     monkeypatch.setattr(cli, "validate_camera_environment", lambda hand, _model: seen.append(hand))
@@ -22,7 +33,7 @@ def test_camera_validate_dispatches_selected_hands(monkeypatch, capsys) -> None:
     assert "hardware_output=false" in capsys.readouterr().out
 
 
-def test_camera_smoke_uses_finite_safe_runtime(monkeypatch, tmp_path: Path) -> None:
+def test_camera_smoke_uses_finite_safe_runtime(monkeypatch, tmp_path: Path, capsys) -> None:
     video = tmp_path / "hand.mp4"
     video.write_bytes(b"video")
     captured = {}
@@ -36,6 +47,8 @@ def test_camera_smoke_uses_finite_safe_runtime(monkeypatch, tmp_path: Path) -> N
         hold = False
         hardware_output_enabled = False
         camera_alive = False
+        camera_landmark_frames = 9
+        camera_command_frames = 7
         final_command = type("Command", (), {"values": (200,) * 20})()
 
     class Runtime:
@@ -53,6 +66,33 @@ def test_camera_smoke_uses_finite_safe_runtime(monkeypatch, tmp_path: Path) -> N
     assert captured["camera_frames"] == 12
     assert captured["config"].input == "camera"
     assert captured["config"].camera_auto_arm
+    output = capsys.readouterr().out
+    assert "landmark_frames=9" in output
+    assert "command_frames=7" in output
+
+
+def test_camera_smoke_fails_when_video_has_no_control_frames(monkeypatch, tmp_path: Path) -> None:
+    video = tmp_path / "hand.mp4"
+    video.write_bytes(b"video")
+
+    class Result:
+        frames = 12
+        camera_frames = 12
+        camera_landmark_frames = 12
+        camera_command_frames = 0
+        camera_alive = False
+        backend = "mujoco"
+        final_command = type("Command", (), {"values": (255,) * 20})()
+
+    class Runtime:
+        def __init__(self, _config):
+            pass
+
+        def run(self, **_kwargs):
+            return Result()
+
+    monkeypatch.setattr(cli, "OfficialRuntime", Runtime)
+    assert cli.main(["camera-smoke", "--video", str(video), "--frames", "12"]) == 1
 
 
 def test_setup_script_pins_upstream_commit_and_linux_dependencies() -> None:

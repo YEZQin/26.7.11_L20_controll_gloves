@@ -67,13 +67,27 @@ class DexRetargetClient:
         self._results: Queue[Mapping[str, Any]] = Queue(maxsize=1)
         self._stderr: deque[str] = deque(maxlen=40)
         self._threads: list[threading.Thread] = []
+        self._startup_thread: threading.Thread | None = None
+        self._cancel_start = threading.Event()
+        self._ready_state = False
         self._last_sequence = -1
         self._last_timestamp = -math.inf
         self.last_error = ""
 
     @property
     def healthy(self) -> bool:
-        return self._process is not None and self._process.poll() is None and not self.last_error
+        return (
+            self._ready_state and self._process is not None
+            and self._process.poll() is None and not self.last_error
+        )
+
+    @property
+    def ready(self) -> bool:
+        return self._ready_state
+
+    @property
+    def background_alive(self) -> bool:
+        return self._startup_thread is not None and self._startup_thread.is_alive()
 
     @property
     def stderr_tail(self) -> tuple[str, ...]:
@@ -82,6 +96,12 @@ class DexRetargetClient:
     def start(self, *, timeout: float = 60.0) -> None:
         if self._process is not None:
             raise RuntimeError("dex-retarget service already started")
+        if threading.current_thread() is not self._startup_thread:
+            self._cancel_start.clear()
+        if self._cancel_start.is_set():
+            raise RuntimeError("WSL dex-retargeting startup cancelled")
+        self._ready_state = False
+        self.last_error = ""
         self._process = self._popen(
             build_wsl_command(self.hand, self.project_root),
             stdin=subprocess.PIPE,
@@ -94,23 +114,61 @@ class DexRetargetClient:
             shell=False,
         )
         self._threads = [
-            threading.Thread(target=self._read_stdout, name="l20-dex-stdout", daemon=True),
-            threading.Thread(target=self._read_stderr, name="l20-dex-stderr", daemon=True),
+            threading.Thread(
+                target=self._read_stdout, args=(self._process,),
+                name="l20-dex-stdout", daemon=True,
+            ),
+            threading.Thread(
+                target=self._read_stderr, args=(self._process,),
+                name="l20-dex-stderr", daemon=True,
+            ),
         ]
         for thread in self._threads:
             thread.start()
+        deadline = time.monotonic() + timeout
         try:
-            message = self._ready.get(timeout=timeout)
-        except Empty as exc:
-            self.close()
-            raise TimeoutError("WSL dex-retargeting service did not become ready") from exc
-        if message.get("hand") != self.hand:
-            self.close()
-            raise RuntimeError("WSL dex-retargeting ready hand mismatch")
+            while True:
+                if self._cancel_start.is_set():
+                    raise RuntimeError("WSL dex-retargeting startup cancelled")
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError("WSL dex-retargeting service did not become ready")
+                try:
+                    message = self._ready.get(timeout=min(0.05, remaining))
+                    break
+                except Empty:
+                    if self._process is not None and self._process.poll() is not None:
+                        raise RuntimeError("WSL dex-retargeting service exited before ready")
+            if message.get("hand") != self.hand:
+                raise RuntimeError("WSL dex-retargeting ready hand mismatch")
+            self._ready_state = True
+        except Exception:
+            self._stop_process()
+            raise
 
-    def _read_stdout(self) -> None:
-        assert self._process is not None and self._process.stdout is not None
-        for line in self._process.stdout:
+    def start_background(self, *, timeout: float = 60.0) -> None:
+        if self.background_alive or self._process is not None:
+            raise RuntimeError("dex-retarget service already started")
+        self._cancel_start.clear()
+        self._startup_thread = threading.Thread(
+            target=self._background_start,
+            args=(timeout,),
+            name="l20-dex-startup",
+            daemon=True,
+        )
+        self._startup_thread.start()
+
+    def _background_start(self, timeout: float) -> None:
+        try:
+            self.start(timeout=timeout)
+        except (OSError, RuntimeError, TimeoutError) as exc:
+            if not self._cancel_start.is_set():
+                self.last_error = str(exc)
+
+    def _read_stdout(self, process: Any) -> None:
+        if process.stdout is None:
+            return
+        for line in process.stdout:
             try:
                 message = json.loads(line)
             except json.JSONDecodeError:
@@ -127,15 +185,19 @@ class DexRetargetClient:
             else:
                 self.last_error = "unknown optimizer message"
 
-    def _read_stderr(self) -> None:
-        assert self._process is not None and self._process.stderr is not None
-        for line in self._process.stderr:
+    def _read_stderr(self, process: Any) -> None:
+        if process.stderr is None:
+            return
+        for line in process.stderr:
             self._stderr.append(line.rstrip())
 
     def request(self, frame: HandLandmarkFrame) -> None:
         if frame.hand != self.hand:
             raise ValueError("landmark hand differs from optimizer hand")
-        if self._process is None or self._process.stdin is None or self._process.poll() is not None:
+        if (
+            not self._ready_state or self._process is None or self._process.stdin is None
+            or self._process.poll() is not None
+        ):
             raise RuntimeError("WSL dex-retargeting service is not running")
         message = {
             "type": "retarget",
@@ -178,7 +240,7 @@ class DexRetargetClient:
         self.last_error = ""
         return result
 
-    def close(self) -> None:
+    def _stop_process(self) -> None:
         process = self._process
         if process is None:
             return
@@ -195,8 +257,18 @@ class DexRetargetClient:
                 process.kill()
                 process.wait(timeout=1.0)
         for thread in self._threads:
-            thread.join(timeout=0.5)
+            if thread.ident is not None:
+                thread.join(timeout=0.5)
         self._process = None
+        self._ready_state = False
+
+    def close(self) -> None:
+        self._cancel_start.set()
+        self._stop_process()
+        startup = self._startup_thread
+        if startup is not None and startup is not threading.current_thread():
+            startup.join(timeout=0.5)
+        self._ready_state = False
 
     def __enter__(self) -> "DexRetargetClient":
         self.start()

@@ -23,9 +23,9 @@ Set-Location 'D:\yezq\26.7.11_L20_controll'
 .\.venv\Scripts\python.exe -m l20_official gui --hand left --input camera --camera 1
 ```
 
-启动后会出现两个窗口：MuJoCo 的 L20 三维模型窗口，以及 Qt 控制站。相机画面位于控制站的第五页“摄像头遥操”，不是第三个独立弹窗。WSL/Pinocchio 冷启动通常需要 20–30 秒，这段时间窗口仍可操作。
+启动后会出现三个窗口：MuJoCo 的 L20 三维模型窗口、Qt 控制站，以及独立的“LinkerHand L20 相机与手部骨骼”窗口。相机画面也会同步显示在控制站第五页。物理摄像头和 MediaPipe 会立即工作；WSL/Pinocchio 在后台冷启动，通常需要 20–30 秒，期间独立窗口仍持续显示画面和 21 点骨骼。
 
-进入“摄像头遥操”页后按以下顺序操作：
+在独立相机窗口或“摄像头遥操”页按以下顺序操作：
 
 1. 等待状态显示 `WSL READY`，并确认 `capture` 帧率大于 0。
 2. 将整只目标手放入画面，掌根和五个指尖都要可见；应看到 21 个点和 20 条骨骼线。
@@ -39,10 +39,24 @@ Set-Location 'D:\yezq\26.7.11_L20_controll'
 ## 视频和样例
 
 ```powershell
-.\.venv\Scripts\python.exe -m l20_official camera-smoke --hand right --video D:\data\right_hand.mp4 --frames 300
+# 第一步：使用 dex-retargeting 官方左手视频做自动验收
+.\.venv\Scripts\python.exe -m l20_official camera-smoke --hand left --video ".upstream\dex-retargeting\example\vector_retargeting\data\human_hand_video.mp4" --frames 120
+
+# 第二步：可视化播放同一个视频并自动武装 MuJoCo
+.\.venv\Scripts\python.exe -m l20_official gui --hand left --input camera --camera ".upstream\dex-retargeting\example\vector_retargeting\data\human_hand_video.mp4" --camera-auto-arm
+
+# 第三步：切换到电脑摄像头，物理摄像头保持人工武装
+.\.venv\Scripts\python.exe -m l20_official gui --hand right --input camera --camera 0
 ```
 
-`data\camera_landmarks_sample.jsonl` 含左右手张开/弯曲的确定性 `21×3` 样例。原有手套、回放、触觉和手动控制命令保持不变。
+第一条命令成功时返回退出码 0，并打印 `landmark_frames>0`、`command_frames>0` 和 `moved=true`；任一条件不满足会返回退出码 1。视频来自 [dexsuite/dex-retargeting 官方仓库](https://github.com/dexsuite/dex-retargeting)的 `example/vector_retargeting/data/human_hand_video.mp4`，本项目安装脚本已固定并检出其提交。`data\camera_landmarks_sample.jsonl` 另含左右手张开/弯曲的确定性 `21×3` 数据。
+
+Windows 负责 OpenCV 摄像头和 Qt 窗口，WSL 只运行 Pinocchio/dex-retargeting 优化器；因此不需要在 WSL 终端中打开摄像头。若要单独检查 WSL，可在 Ubuntu 22.04 中执行：
+
+```bash
+cd /mnt/d/yezq/26.7.11_L20_controll
+PYTHONPATH=src ./.wsl-camera/bin/python -m l20_official.wsl_retarget_service --validate --hand both
+```
 
 ## 控制与真机边界
 
@@ -55,7 +69,7 @@ Set-Location 'D:\yezq\26.7.11_L20_controll'
 - `camera dependencies are missing`：重新运行安装脚本。
 - 模型 SHA-256 不匹配：删除 `assets\models\hand_landmarker.task` 后运行 `camera-model-install`。
 - WSL 校验失败：先确认 `wsl -d Ubuntu-22.04` 可启动，再运行安装脚本。
-- 没有单独弹出相机窗口：这是正常设计；在 Qt 控制站点击第五页“摄像头遥操”。
+- 没有单独弹出相机窗口：确认运行的是当前分支最新提交，并先运行 `python -m pytest tests/official/test_dashboard_qt.py -q`；camera 输入模式现在必须创建独立窗口。
 - 画面正常但模型不动：确认手别一致、状态为 `TRACKING`，并点击本页的“武装摄像头遥操”。
 - 启动后短时间显示 `WSL NOT READY`：首次冷启动约 20–30 秒；若超过 60 秒，运行 `camera-validate --hand both`。
 - 抖动：保证掌根和指尖都清晰可见、避免强背光；不要绕过低通和现有安全平滑器。

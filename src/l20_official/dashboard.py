@@ -41,6 +41,57 @@ def publish_latest(channel: Any, value: object) -> None:
         pass
 
 
+def _update_camera_widgets(
+    frame: CameraDisplayFrame,
+    image_label: QtWidgets.QLabel,
+    status_label: QtWidgets.QLabel,
+) -> None:
+    rgb = np.ascontiguousarray(frame.image_rgb)
+    height, width = rgb.shape[:2]
+    image = QtGui.QImage(
+        rgb.data, width, height, int(rgb.strides[0]), QtGui.QImage.Format_RGB888
+    ).copy()
+    pixmap = QtGui.QPixmap.fromImage(image).scaled(
+        image_label.size(), QtCore.Qt.KeepAspectRatio, QtCore.Qt.SmoothTransformation
+    )
+    image_label.setPixmap(pixmap)
+    item = frame.diagnostics
+    service = "WSL READY" if item.service_ready else "WSL NOT READY"
+    hand = item.handedness or "none"
+    status_label.setText(
+        f"{item.status} / {service} / landmarks={frame.landmark_count}/21 / "
+        f"hand={hand} confidence={item.confidence:.2f}\n"
+        f"capture={item.capture_fps:.1f} FPS landmark={item.landmark_fps:.1f} FPS "
+        f"retarget={item.retarget_fps:.1f} FPS latency={item.latency_ms:.1f} ms\n"
+        f"source={item.source} {item.error}".rstrip()
+    )
+
+
+class CameraPreviewWindow(QtWidgets.QMainWindow):
+    def __init__(self, queues: DashboardQueues, hand: str) -> None:
+        super().__init__()
+        self.setWindowTitle(f"LinkerHand L20 相机与手部骨骼 - {hand}")
+        self.resize(960, 700)
+        central = QtWidgets.QWidget()
+        layout = QtWidgets.QVBoxLayout(central)
+        self.camera_image = QtWidgets.QLabel("正在启动摄像头与 MediaPipe…")
+        self.camera_image.setAlignment(QtCore.Qt.AlignCenter)
+        self.camera_image.setMinimumSize(640, 480)
+        self.camera_status = QtWidgets.QLabel("CAMERA STARTING / WSL STARTING / DISARMED")
+        self.camera_status.setWordWrap(True)
+        self.arm_button = QtWidgets.QPushButton("武装摄像头遥操")
+        self.arm_button.clicked.connect(
+            lambda _checked=False: queues.events.put(SafetyEvent.ARM)
+        )
+        layout.addWidget(self.camera_image, 1)
+        layout.addWidget(self.camera_status)
+        layout.addWidget(self.arm_button)
+        self.setCentralWidget(central)
+
+    def update_camera(self, frame: CameraDisplayFrame) -> None:
+        _update_camera_widgets(frame, self.camera_image, self.camera_status)
+
+
 class ControlStationWindow(QtWidgets.QMainWindow):
     def __init__(self, queues: DashboardQueues, state: DashboardState) -> None:
         super().__init__()
@@ -62,6 +113,10 @@ class ControlStationWindow(QtWidgets.QMainWindow):
         self._build_trajectory_tab()
         self._build_diagnostics_tab(state)
         self._build_camera_tab()
+        self.preview_window: CameraPreviewWindow | None = None
+        if state.input_mode == "camera":
+            self.preview_window = CameraPreviewWindow(queues, state.hand)
+            self.preview_window.show()
         self.control_timer = QtCore.QTimer(self)
         self.control_timer.setSingleShot(True)
         self.control_timer.setInterval(33)
@@ -196,25 +251,14 @@ class ControlStationWindow(QtWidgets.QMainWindow):
             self.trajectory_curves[slot].setData(tuple(self.trajectory_times), tuple(self.trajectory_history[slot]))
 
     def update_camera(self, frame: CameraDisplayFrame) -> None:
-        rgb = np.ascontiguousarray(frame.image_rgb)
-        height, width = rgb.shape[:2]
-        image = QtGui.QImage(
-            rgb.data, width, height, int(rgb.strides[0]), QtGui.QImage.Format_RGB888
-        ).copy()
-        pixmap = QtGui.QPixmap.fromImage(image).scaled(
-            self.camera_image.size(), QtCore.Qt.KeepAspectRatio, QtCore.Qt.SmoothTransformation
-        )
-        self.camera_image.setPixmap(pixmap)
-        item = frame.diagnostics
-        service = "WSL READY" if item.service_ready else "WSL NOT READY"
-        hand = item.handedness or "none"
-        self.camera_status.setText(
-            f"{item.status} / {service} / landmarks={frame.landmark_count}/21 / "
-            f"hand={hand} confidence={item.confidence:.2f}\n"
-            f"capture={item.capture_fps:.1f} FPS landmark={item.landmark_fps:.1f} FPS "
-            f"retarget={item.retarget_fps:.1f} FPS latency={item.latency_ms:.1f} ms\n"
-            f"source={item.source} {item.error}".rstrip()
-        )
+        _update_camera_widgets(frame, self.camera_image, self.camera_status)
+        if self.preview_window is not None:
+            self.preview_window.update_camera(frame)
+
+    def closeEvent(self, event: QtGui.QCloseEvent) -> None:
+        if self.preview_window is not None:
+            self.preview_window.close()
+        super().closeEvent(event)
 
     def _consume_snapshots(self) -> None:
         missing = object()

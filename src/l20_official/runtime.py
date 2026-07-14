@@ -74,6 +74,8 @@ class RuntimeResult:
     camera_exitcode: int | None = None
     camera_alive: bool = False
     camera_frames: int = 0
+    camera_landmark_frames: int = 0
+    camera_command_frames: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -145,6 +147,8 @@ class OfficialRuntime:
         self.camera_process: Any | None = None
         self.last_camera: Any | None = None
         self.camera_updates = 0
+        self.camera_landmark_frames = 0
+        self.camera_command_frames = 0
         self.glove_receiver: UdpGloveReceiver | None = None
         self.glove_retargeter = GloveRetargeter()
         self.sequence = 0
@@ -157,7 +161,10 @@ class OfficialRuntime:
             return
         self.dashboard_process = self._context.Process(
             target=self.dashboard_target,
-            args=(self.queues, DashboardState.initial(self.config.hand)),
+            args=(
+                self.queues,
+                DashboardState.initial(self.config.hand, input_mode=self.config.input),
+            ),
             name="l20-official-dashboard",
         )
         self.dashboard_process.start()
@@ -194,12 +201,15 @@ class OfficialRuntime:
             return
         self.camera_updates += 1
         self.last_camera = latest.display
+        if latest.display is not None and latest.display.landmark_count == 21:
+            self.camera_landmark_frames += 1
         if latest.display is not None:
             _publish_latest(self.queues.camera, latest.display)
         if latest.fatal:
             self.arbiter.handle(SafetyEvent.DISARM, now=now)
             return
         if latest.command_frame is not None:
+            self.camera_command_frames += 1
             frame = latest.command_frame
             if self._camera_auto_arm_pending:
                 self.arbiter.arm(now=now)
@@ -383,4 +393,5 @@ class OfficialRuntime:
             exitcode, alive, last_decision.command, last_decision.hold,
             last_decision.estopped, last_decision.armed, camera_exitcode, camera_alive,
             self.camera_updates,
+            self.camera_landmark_frames, self.camera_command_frames,
         )

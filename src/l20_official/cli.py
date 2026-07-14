@@ -76,6 +76,7 @@ def parser() -> argparse.ArgumentParser:
     gui.add_argument("--camera-model", type=Path)
     gui.add_argument("--camera-width", type=_positive, default=1280)
     gui.add_argument("--camera-height", type=_positive, default=720)
+    gui.add_argument("--camera-auto-arm", action=argparse.BooleanOptionalAction, default=False)
 
     camera_validate = commands.add_parser("camera-validate", help="校验摄像头、MediaPipe 与 WSL 优化器")
     camera_validate.add_argument("--hand", choices=("left", "right", "both"), default="both")
@@ -157,10 +158,12 @@ def dispatch(args: argparse.Namespace) -> int:
         moved = any(abs(value - 255.0) > 1e-6 for value in result.final_command.values)
         print(
             f"camera_frames={result.camera_frames} sim_frames={result.frames} "
+            f"landmark_frames={result.camera_landmark_frames} "
+            f"command_frames={result.camera_command_frames} "
             f"moved={str(moved).lower()} camera_alive={str(result.camera_alive).lower()} "
             f"backend={result.backend} hardware_output=false"
         )
-        return 0
+        return 0 if result.camera_landmark_frames > 0 and result.camera_command_frames > 0 and moved else 1
     if args.command == "gui":
         if args.input == "replay" and args.replay_path is None:
             raise ValueError("gui --input replay requires --replay-path")
@@ -173,6 +176,7 @@ def dispatch(args: argparse.Namespace) -> int:
                 replay_path=args.replay_path, tactile_replay_path=args.tactile_replay_path,
                 real_time=args.real_time, camera=args.camera, camera_model=args.camera_model,
                 camera_width=args.camera_width, camera_height=args.camera_height,
+                camera_auto_arm=args.camera_auto_arm,
             ),
             args.frames,
         )

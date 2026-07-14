@@ -6,7 +6,9 @@ from l20_official.camera_frames import (
     CameraDiagnostics, CameraDisplayFrame, CameraImageFrame, DexRetargetResult,
     HandLandmarkFrame,
 )
-from l20_official.camera_teleop import CameraRateTracker, CameraWorkerUpdate, process_camera_frame
+from l20_official.camera_teleop import (
+    CameraRateTracker, CameraWorkerUpdate, process_camera_frame, start_optimizer,
+)
 from l20_official.frames import SourceFrame
 from l20_official.protocol import OfficialL20Mapper, SDK_URDF_JOINT_TO_SLOT
 
@@ -44,6 +46,14 @@ class FakeDex:
         return self.result
 
 
+class StartingDex(FakeDex):
+    ready = False
+    healthy = False
+
+    def request(self, frame):
+        raise AssertionError("optimizer request must wait for WSL readiness")
+
+
 def result() -> DexRetargetResult:
     q16 = {name: 0.05 for name in SDK_URDF_JOINT_TO_SLOT}
     return DexRetargetResult(5.0, 7, "right", q16, 4.0)
@@ -72,6 +82,37 @@ def test_lost_or_wrong_hand_has_display_but_no_command() -> None:
     assert update.command_frame is None
     assert update.display is not None
     assert update.diagnostics.status == "WRONG_HAND"
+
+
+def test_matching_hand_is_displayed_while_optimizer_starts() -> None:
+    update = process_camera_frame(
+        image_frame(), FakeLandmarker(hand_frame()), StartingDex(None),
+        OfficialL20Mapper.for_hand("right"), now=5.01,
+        overlay=lambda frame, _status: frame.image_rgb.copy(),
+    )
+    assert update.command_frame is None
+    assert update.display is not None and update.display.landmark_count == 21
+    assert update.diagnostics.status == "OPTIMIZER_STARTING"
+    assert not update.diagnostics.service_ready
+
+
+def test_live_camera_starts_optimizer_in_background_but_video_waits() -> None:
+    class Starter:
+        def __init__(self):
+            self.calls = []
+
+        def start(self):
+            self.calls.append("sync")
+
+        def start_background(self):
+            self.calls.append("background")
+
+    camera = Starter()
+    video = Starter()
+    start_optimizer(camera, live_source=True)
+    start_optimizer(video, live_source=False)
+    assert camera.calls == ["background"]
+    assert video.calls == ["sync"]
 
 
 def test_rate_tracker_reports_actual_capture_landmark_and_retarget_rates() -> None:

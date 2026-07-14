@@ -39,17 +39,23 @@ class DashboardState:
     hold: bool
     estopped: bool
     hardware_output_enabled: bool
+    input_mode: str
 
     @classmethod
-    def initial(cls, hand: str) -> "DashboardState":
+    def initial(cls, hand: str, *, input_mode: str = "manual") -> "DashboardState":
         if hand not in {"left", "right"}:
             raise ValueError("hand must be left or right")
+        if input_mode not in {"manual", "glove", "replay", "camera", "ros2"}:
+            raise ValueError("invalid dashboard input mode")
         command = OfficialCommand20.from_values([255] * 20)
         sliders = tuple(
             SliderState(slot, label, command.values[slot], not 11 <= slot <= 14)
             for slot, label in enumerate(SLOT_LABELS)
         )
-        return cls(hand, sliders, command, None, True, None, 0, None, "sdk_urdf", False, False, False, False)
+        return cls(
+            hand, sliders, command, None, True, None, 0, None, "sdk_urdf",
+            False, False, False, False, input_mode,
+        )
 
 
 class DashboardReducer:

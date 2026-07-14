@@ -20,6 +20,11 @@ def test_reserved_sliders_are_visible_but_disabled() -> None:
     assert state.hardware_output_enabled is False
 
 
+def test_dashboard_state_records_camera_input_mode() -> None:
+    assert DashboardState.initial("right", input_mode="camera").input_mode == "camera"
+    assert DashboardState.initial("right").input_mode == "manual"
+
+
 def test_tactile_stale_after_half_second() -> None:
     reducer = DashboardReducer(DashboardState.initial("right"))
     reducer.apply_tactile(tactile_frame(timestamp=1.0))

@@ -118,3 +118,31 @@ def test_camera_tab_has_direct_arm_button() -> None:
     assert channel.events.get_nowait().value == "arm"
     window.close()
     application.processEvents()
+
+
+def test_camera_mode_immediately_shows_independent_preview_window() -> None:
+    application = app()
+    window = ControlStationWindow(queues(), DashboardState.initial("right", input_mode="camera"))
+    window.show()
+    application.processEvents()
+    assert window.preview_window is not None
+    assert window.preview_window.isVisible()
+    assert "L20 相机" in window.preview_window.windowTitle()
+    window.close()
+    application.processEvents()
+
+
+def test_camera_frame_updates_tab_and_independent_preview() -> None:
+    application = app()
+    channel = queues()
+    window = ControlStationWindow(channel, DashboardState.initial("right", input_mode="camera"))
+    diagnostics = CameraDiagnostics("camera:0", "TRACKING", True, 30, 29, 28, 12, "right", 0.95)
+    camera = CameraDisplayFrame(0.25, np.zeros((24, 32, 3), np.uint8), np.zeros((21, 2)), diagnostics)
+    channel.camera.put(camera)
+    window._consume_snapshots()
+    assert window.camera_image.pixmap() is not None
+    assert window.preview_window is not None
+    assert window.preview_window.camera_image.pixmap() is not None
+    assert "21/21" in window.preview_window.camera_status.text()
+    window.close()
+    application.processEvents()

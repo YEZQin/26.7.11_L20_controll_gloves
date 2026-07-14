@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import time
 import inspect
+import threading
 
 import numpy as np
 
@@ -34,6 +35,23 @@ class FakeProcess:
 
     def kill(self):
         self.returncode = -9
+
+
+class GateStream:
+    def __init__(self, gate: threading.Event, line: str) -> None:
+        self.gate = gate
+        self.line = line
+        self.sent = False
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        self.gate.wait()
+        if self.sent:
+            raise StopIteration
+        self.sent = True
+        return self.line
 
 
 def q16() -> dict[str, float]:
@@ -136,3 +154,35 @@ def test_client_replaces_non_utf8_wsl_diagnostics() -> None:
 def test_default_start_timeout_covers_cold_pinocchio_build() -> None:
     timeout = inspect.signature(DexRetargetClient.start).parameters["timeout"].default
     assert timeout >= 60.0
+
+
+def test_background_start_returns_before_optimizer_is_ready() -> None:
+    gate = threading.Event()
+    process = FakeProcess("")
+    process.stdout = GateStream(gate, output_lines({"type": "ready", "hand": "right"}))
+    client = DexRetargetClient("right", popen=lambda *args, **kwargs: process)
+    started = time.monotonic()
+    client.start_background(timeout=1.0)
+    assert time.monotonic() - started < 0.1
+    assert not client.ready
+    gate.set()
+    deadline = time.monotonic() + 0.5
+    while not client.ready and time.monotonic() < deadline:
+        time.sleep(0.001)
+    assert client.ready
+    client.close()
+
+
+def test_close_cancels_background_ready_wait() -> None:
+    gate = threading.Event()
+    process = FakeProcess("")
+    process.stdout = GateStream(gate, output_lines({"type": "ready", "hand": "right"}))
+    client = DexRetargetClient("right", popen=lambda *args, **kwargs: process)
+    client.start_background(timeout=60.0)
+    client.close()
+    gate.set()
+    deadline = time.monotonic() + 0.5
+    while client.background_alive and time.monotonic() < deadline:
+        time.sleep(0.001)
+    assert not client.background_alive
+    assert not client.ready

@@ -95,6 +95,25 @@ def test_camera_display_uses_dedicated_dashboard_queue() -> None:
     assert runtime.queues.camera.get(timeout=0.5) is not None
 
 
+def test_camera_runtime_counts_landmark_and_command_frames() -> None:
+    runtime = OfficialRuntime(
+        RuntimeConfig(hand="right", input="camera"),
+        camera_target=lambda *_args: None,
+    )
+    runtime.camera_queue = Queue(maxsize=1)
+    diagnostics = CameraDiagnostics("camera:0", "TRACKING", True, 30, 30, 30, 4, "right", 0.9)
+    display = CameraDisplayFrame(
+        0.02, np.zeros((24, 32, 3), dtype="uint8"), np.zeros((21, 2)), diagnostics
+    )
+    wanted = OfficialCommand20.from_values([20] * 20)
+    runtime.camera_queue.put(
+        CameraWorkerUpdate(SourceFrame(0.02, 3, "camera", "right", wanted), display, diagnostics)
+    )
+    runtime._poll_camera(now=0.02)
+    assert runtime.camera_landmark_frames == 1
+    assert runtime.camera_command_frames == 1
+
+
 def test_camera_fatal_update_disarms_and_holds() -> None:
     runtime = OfficialRuntime(
         RuntimeConfig(hand="right", input="camera", camera_auto_arm=True),

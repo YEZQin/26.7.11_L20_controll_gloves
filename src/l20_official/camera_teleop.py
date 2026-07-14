@@ -81,6 +81,13 @@ class CameraRateTracker:
         return replace(update, display=display, diagnostics=diagnostics)
 
 
+def start_optimizer(dex: Any, *, live_source: bool) -> None:
+    if live_source:
+        dex.start_background()
+    else:
+        dex.start()
+
+
 def _diagnostics(
     source: str,
     status: str,
@@ -125,6 +132,14 @@ def process_camera_frame(
             points = observation.image_landmarks
         return CameraWorkerUpdate(None, CameraDisplayFrame(now, rgb, points, diagnostics), diagnostics)
 
+    ready = bool(getattr(dex, "ready", getattr(dex, "healthy", False)))
+    if not ready:
+        error = getattr(dex, "last_error", "")
+        status = "OPTIMIZER_ERROR" if error else "OPTIMIZER_STARTING"
+        diagnostics = _diagnostics(image.source, status, hand, dex, error=error)
+        display = CameraDisplayFrame(now, overlay(hand, status), hand.image_landmarks, diagnostics)
+        return CameraWorkerUpdate(None, display, diagnostics)
+
     dex.request(hand)
     result = dex.poll_latest(now=now)
     error = getattr(dex, "last_error", "")
@@ -148,7 +163,7 @@ def run_camera_worker(config: CameraWorkerConfig, output_queue: Any, stop_event:
         with capture:
             adapter = MediaPipeHandAdapter(config.hand, create_landmarker(config.model_path))
             dex = DexRetargetClient(config.hand, project_root=config.project_root)
-            dex.start()
+            start_optimizer(dex, live_source=isinstance(source, int))
             mapper = OfficialL20Mapper.for_hand(config.hand)
             rates = CameraRateTracker()
             period = 1.0 / config.fps
