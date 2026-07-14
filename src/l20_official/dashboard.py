@@ -67,6 +67,25 @@ def _update_camera_widgets(
     )
 
 
+def _update_control_status(label: QtWidgets.QLabel, snapshot: RuntimeSnapshot) -> None:
+    if snapshot.estopped:
+        text = "ESTOP / 急停已触发"
+        background = "#a40000"
+    elif snapshot.hold:
+        text = "HOLD / 控制保持"
+        background = "#8a5a00"
+    elif snapshot.armed:
+        text = "ARMED / 手势正在驱动仿真"
+        background = "#176b32"
+    else:
+        text = "DISARMED / 等待有效手势"
+        background = "#8b1a1a"
+    label.setText(text)
+    label.setStyleSheet(
+        f"background:{background};color:white;font-weight:bold;padding:8px"
+    )
+
+
 class CameraPreviewWindow(QtWidgets.QMainWindow):
     def __init__(self, queues: DashboardQueues, hand: str) -> None:
         super().__init__()
@@ -74,22 +93,34 @@ class CameraPreviewWindow(QtWidgets.QMainWindow):
         self.resize(960, 700)
         central = QtWidgets.QWidget()
         layout = QtWidgets.QVBoxLayout(central)
-        self.camera_image = QtWidgets.QLabel("正在启动摄像头与 MediaPipe…")
-        self.camera_image.setAlignment(QtCore.Qt.AlignCenter)
-        self.camera_image.setMinimumSize(640, 480)
-        self.camera_status = QtWidgets.QLabel("CAMERA STARTING / WSL STARTING / DISARMED")
-        self.camera_status.setWordWrap(True)
+        self.control_bar = QtWidgets.QWidget()
+        control_layout = QtWidgets.QHBoxLayout(self.control_bar)
+        control_layout.setContentsMargins(0, 0, 0, 0)
+        self.control_status = QtWidgets.QLabel("DISARMED / 等待有效手势")
+        self.control_status.setStyleSheet(
+            "background:#8b1a1a;color:white;font-weight:bold;padding:8px"
+        )
         self.arm_button = QtWidgets.QPushButton("武装摄像头遥操")
         self.arm_button.clicked.connect(
             lambda _checked=False: queues.events.put(SafetyEvent.ARM)
         )
+        control_layout.addWidget(self.control_status, 1)
+        control_layout.addWidget(self.arm_button)
+        self.camera_image = QtWidgets.QLabel("正在启动摄像头与 MediaPipe…")
+        self.camera_image.setAlignment(QtCore.Qt.AlignCenter)
+        self.camera_image.setMinimumSize(480, 320)
+        self.camera_status = QtWidgets.QLabel("CAMERA STARTING / WSL STARTING / DISARMED")
+        self.camera_status.setWordWrap(True)
+        layout.addWidget(self.control_bar)
         layout.addWidget(self.camera_image, 1)
         layout.addWidget(self.camera_status)
-        layout.addWidget(self.arm_button)
         self.setCentralWidget(central)
 
     def update_camera(self, frame: CameraDisplayFrame) -> None:
         _update_camera_widgets(frame, self.camera_image, self.camera_status)
+
+    def update_control_state(self, snapshot: RuntimeSnapshot) -> None:
+        _update_control_status(self.control_status, snapshot)
 
 
 class ControlStationWindow(QtWidgets.QMainWindow):
@@ -207,19 +238,28 @@ class ControlStationWindow(QtWidgets.QMainWindow):
 
     def _build_camera_tab(self) -> None:
         page = QtWidgets.QWidget()
-        layout = QtWidgets.QVBoxLayout(page)
+        self.camera_layout = QtWidgets.QVBoxLayout(page)
+        self.camera_control_bar = QtWidgets.QWidget()
+        control_layout = QtWidgets.QHBoxLayout(self.camera_control_bar)
+        control_layout.setContentsMargins(0, 0, 0, 0)
+        self.camera_control_status = QtWidgets.QLabel("DISARMED / 等待有效手势")
+        self.camera_control_status.setStyleSheet(
+            "background:#8b1a1a;color:white;font-weight:bold;padding:8px"
+        )
+        self.camera_arm_button = QtWidgets.QPushButton("武装摄像头遥操")
+        self.camera_arm_button.clicked.connect(
+            lambda _checked=False: self.queues.events.put(SafetyEvent.ARM)
+        )
+        control_layout.addWidget(self.camera_control_status, 1)
+        control_layout.addWidget(self.camera_arm_button)
         self.camera_image = QtWidgets.QLabel("等待摄像头数据")
         self.camera_image.setAlignment(QtCore.Qt.AlignCenter)
         self.camera_image.setMinimumSize(640, 360)
         self.camera_status = QtWidgets.QLabel("CAMERA IDLE / WSL NOT READY / DISARMED")
         self.camera_status.setWordWrap(True)
-        self.camera_arm_button = QtWidgets.QPushButton("武装摄像头遥操")
-        self.camera_arm_button.clicked.connect(
-            lambda _checked=False: self.queues.events.put(SafetyEvent.ARM)
-        )
-        layout.addWidget(self.camera_image, 1)
-        layout.addWidget(self.camera_status)
-        layout.addWidget(self.camera_arm_button)
+        self.camera_layout.addWidget(self.camera_control_bar)
+        self.camera_layout.addWidget(self.camera_image, 1)
+        self.camera_layout.addWidget(self.camera_status)
         self.tabs.addTab(page, "摄像头遥操")
 
     def _slider_changed(self, slot: int, value: int) -> None:
@@ -255,6 +295,18 @@ class ControlStationWindow(QtWidgets.QMainWindow):
         if self.preview_window is not None:
             self.preview_window.update_camera(frame)
 
+    def update_control_state(self, snapshot: RuntimeSnapshot) -> None:
+        _update_control_status(self.camera_control_status, snapshot)
+        self.diagnostics.setText(
+            f"映射: {self.reducer.state.mapping_profile}\n"
+            f"输入: {snapshot.input_mode}\n"
+            f"武装: {'是' if snapshot.armed else '否'}\n"
+            f"保持: {'是' if snapshot.hold else '否'}\n"
+            f"急停: {'是' if snapshot.estopped else '否'}"
+        )
+        if self.preview_window is not None:
+            self.preview_window.update_control_state(snapshot)
+
     def closeEvent(self, event: QtGui.QCloseEvent) -> None:
         if self.preview_window is not None:
             self.preview_window.close()
@@ -269,6 +321,7 @@ class ControlStationWindow(QtWidgets.QMainWindow):
             except Empty:
                 break
         if isinstance(latest, RuntimeSnapshot):
+            self.update_control_state(latest)
             self.update_trajectory(latest.timestamp, latest.command.values)
             if isinstance(latest.tactile, TactileFrame):
                 self.update_tactile(latest.tactile)

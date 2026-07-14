@@ -82,6 +82,34 @@ def test_runtime_snapshot_updates_raw_trajectory() -> None:
     application.processEvents()
 
 
+def test_runtime_snapshot_exposes_real_camera_control_state_at_top() -> None:
+    application = app()
+    channel = queues()
+    window = ControlStationWindow(channel, DashboardState.initial("right", input_mode="camera"))
+    channel.snapshots.put(RuntimeSnapshot(
+        0.25,
+        OfficialCommand20.from_values([20] * 20),
+        armed=True,
+        hold=False,
+        estopped=False,
+        input_mode="camera",
+    ))
+
+    window._consume_snapshots()
+
+    assert "ARMED" in window.camera_control_status.text()
+    assert "输入: camera" in window.diagnostics.text()
+    assert window.camera_layout.indexOf(window.camera_control_bar) < window.camera_layout.indexOf(window.camera_image)
+    assert window.preview_window is not None
+    assert "ARMED" in window.preview_window.control_status.text()
+    assert (
+        window.preview_window.centralWidget().layout().indexOf(window.preview_window.control_bar)
+        < window.preview_window.centralWidget().layout().indexOf(window.preview_window.camera_image)
+    )
+    window.close()
+    application.processEvents()
+
+
 def test_camera_snapshot_renders_image_landmarks_and_service_status() -> None:
     application = app()
     channel = queues()

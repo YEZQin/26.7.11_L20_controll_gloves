@@ -25,6 +25,20 @@ def test_gui_camera_auto_arm_reaches_runtime_config(monkeypatch) -> None:
     assert captured["config"].camera_auto_arm is True
 
 
+def test_gui_camera_defaults_to_auto_arm_but_allows_explicit_opt_out(monkeypatch) -> None:
+    captured = []
+    monkeypatch.setattr(
+        cli, "_run_runtime",
+        lambda config, _frames: captured.append(config) or 0,
+    )
+
+    assert cli.main(["gui", "--input", "camera", "--camera", "0"]) == 0
+    assert captured[-1].camera_auto_arm is True
+
+    assert cli.main(["gui", "--input", "camera", "--camera", "0", "--no-camera-auto-arm"]) == 0
+    assert captured[-1].camera_auto_arm is False
+
+
 def test_camera_validate_dispatches_selected_hands(monkeypatch, capsys) -> None:
     seen: list[str] = []
     monkeypatch.setattr(cli, "validate_camera_environment", lambda hand, _model: seen.append(hand))

@@ -25,14 +25,15 @@ Set-Location 'D:\yezq\26.7.11_L20_controll'
 
 启动后会出现三个窗口：MuJoCo 的 L20 三维模型窗口、Qt 控制站，以及独立的“LinkerHand L20 相机与手部骨骼”窗口。相机画面也会同步显示在控制站第五页。物理摄像头和 MediaPipe 会立即工作；WSL/Pinocchio 在后台冷启动，通常需要 20–30 秒，期间独立窗口仍持续显示画面和 21 点骨骼。
 
-在独立相机窗口或“摄像头遥操”页按以下顺序操作：
+独立相机窗口和“摄像头遥操”页的顶部会持续显示真实控制状态：
+`DISARMED`、`ARMED`、`HOLD` 或 `ESTOP`。按以下顺序检查：
 
 1. 等待状态显示 `WSL READY`，并确认 `capture` 帧率大于 0。
 2. 将整只目标手放入画面，掌根和五个指尖都要可见；应看到 21 个点和 20 条骨骼线。
 3. 状态必须为 `TRACKING`，且 `hand=right`/`hand=left` 与启动参数相同。
-4. 点击本页底部的“武装摄像头遥操”，随后改变手指姿态，MuJoCo 模型才会跟随。
+4. 第一帧有效控制数据到达后会自动显示绿色 `ARMED / 手势正在驱动仿真`，随后改变手指姿态，MuJoCo 模型应立即跟随。
 
-画面按自拍方式镜像。`WRONG_HAND` 表示检测到的手别与 `--hand` 不一致：换另一只手，或用对应的 `--hand left/right` 重新启动。未点击武装按钮时，识别和骨骼显示正常，但模型有意保持不动。
+画面按自拍方式镜像。`WRONG_HAND` 表示检测到的手别与 `--hand` 不一致：换另一只手，或用对应的 `--hand left/right` 重新启动。摄像头仿真默认自动武装；如需人工确认后再驱动，可加 `--no-camera-auto-arm`，再点击顶部“武装摄像头遥操”。
 
 跟踪丢失、WSL 退出、输出超时或非有限数据会在 150 ms 内保持并解除武装。恢复识别后必须重新武装。按 MuJoCo 窗口中的 `q` 或关闭控制站退出，摄像头和 WSL 子进程会被回收。
 
@@ -42,10 +43,10 @@ Set-Location 'D:\yezq\26.7.11_L20_controll'
 # 第一步：使用 dex-retargeting 官方左手视频做自动验收
 .\.venv\Scripts\python.exe -m l20_official camera-smoke --hand left --video ".upstream\dex-retargeting\example\vector_retargeting\data\human_hand_video.mp4" --frames 120
 
-# 第二步：可视化播放同一个视频并自动武装 MuJoCo
-.\.venv\Scripts\python.exe -m l20_official gui --hand left --input camera --camera ".upstream\dex-retargeting\example\vector_retargeting\data\human_hand_video.mp4" --camera-auto-arm
+# 第二步：可视化播放同一个视频（摄像头模式默认自动武装）
+.\.venv\Scripts\python.exe -m l20_official gui --hand left --input camera --camera ".upstream\dex-retargeting\example\vector_retargeting\data\human_hand_video.mp4"
 
-# 第三步：切换到电脑摄像头，物理摄像头保持人工武装
+# 第三步：切换到电脑摄像头
 .\.venv\Scripts\python.exe -m l20_official gui --hand right --input camera --camera 0
 ```
 
@@ -60,7 +61,7 @@ PYTHONPATH=src ./.wsl-camera/bin/python -m l20_official.wsl_retarget_service --v
 
 ## 控制与真机边界
 
-关键点经腕坐标归一化后送入 WSL；优化器按名称返回 16 个独立 L20 关节弧度，官方 URDF 自动展开 5 个 mimic 关节。命令随后经官方 20 槽映射、30 Hz 仲裁、150 ms 看门狗和 `600 raw-unit/s` 平滑器进入 MuJoCo。
+关键点经腕坐标归一化后送入 WSL；优化器按名称返回 16 个独立 L20 关节弧度，官方 URDF 自动展开 5 个 mimic 关节。命令随后经官方 20 槽映射、30 Hz 仲裁、150 ms 看门狗和摄像头专用 `1800 raw-unit/s` 平滑器进入 MuJoCo；完整 0–255 行程约需 142 ms。手动、数据手套和其他输入仍使用 `600 raw-unit/s`，不会改变后续真机接口的安全边界。
 
 本分支没有 CAN/ROS2 真机写接口，界面持续显示 `HARDWARE OUTPUT DISABLED`。未来真机发布器应放在安全仲裁器之后，并要求单独、显式启用。
 
@@ -70,6 +71,6 @@ PYTHONPATH=src ./.wsl-camera/bin/python -m l20_official.wsl_retarget_service --v
 - 模型 SHA-256 不匹配：删除 `assets\models\hand_landmarker.task` 后运行 `camera-model-install`。
 - WSL 校验失败：先确认 `wsl -d Ubuntu-22.04` 可启动，再运行安装脚本。
 - 没有单独弹出相机窗口：确认运行的是当前分支最新提交，并先运行 `python -m pytest tests/official/test_dashboard_qt.py -q`；camera 输入模式现在必须创建独立窗口。
-- 画面正常但模型不动：确认手别一致、状态为 `TRACKING`，并点击本页的“武装摄像头遥操”。
+- 画面正常但模型不动：先看顶部状态。`DISARMED` 时确认未使用 `--no-camera-auto-arm`，或点击顶部“武装摄像头遥操”；同时确认手别一致、状态为 `TRACKING` 且已显示 `WSL READY`。
 - 启动后短时间显示 `WSL NOT READY`：首次冷启动约 20–30 秒；若超过 60 秒，运行 `camera-validate --hand both`。
 - 抖动：保证掌根和指尖都清晰可见、避免强背光；不要绕过低通和现有安全平滑器。

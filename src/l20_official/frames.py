@@ -63,3 +63,7 @@ class RuntimeSnapshot:
     command: OfficialCommand20
     tactile: Any | None = None
     camera: Any | None = None
+    armed: bool = False
+    hold: bool = False
+    estopped: bool = False
+    input_mode: str = "manual"

@@ -76,7 +76,7 @@ def parser() -> argparse.ArgumentParser:
     gui.add_argument("--camera-model", type=Path)
     gui.add_argument("--camera-width", type=_positive, default=1280)
     gui.add_argument("--camera-height", type=_positive, default=720)
-    gui.add_argument("--camera-auto-arm", action=argparse.BooleanOptionalAction, default=False)
+    gui.add_argument("--camera-auto-arm", action=argparse.BooleanOptionalAction, default=None)
 
     camera_validate = commands.add_parser("camera-validate", help="校验摄像头、MediaPipe 与 WSL 优化器")
     camera_validate.add_argument("--hand", choices=("left", "right", "both"), default="both")
@@ -176,7 +176,11 @@ def dispatch(args: argparse.Namespace) -> int:
                 replay_path=args.replay_path, tactile_replay_path=args.tactile_replay_path,
                 real_time=args.real_time, camera=args.camera, camera_model=args.camera_model,
                 camera_width=args.camera_width, camera_height=args.camera_height,
-                camera_auto_arm=args.camera_auto_arm,
+                camera_auto_arm=(
+                    args.camera_auto_arm
+                    if args.camera_auto_arm is not None
+                    else args.input == "camera"
+                ),
             ),
             args.frames,
         )

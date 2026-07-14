@@ -4,11 +4,12 @@ from pathlib import Path
 from queue import Queue
 
 import numpy as np
+import pytest
 
-from l20_official.runtime import OfficialRuntime, RuntimeConfig
+from l20_official.runtime import OfficialRuntime, RuntimeConfig, RuntimeQueues
 from l20_official.camera_frames import CameraDiagnostics, CameraDisplayFrame
 from l20_official.camera_teleop import CameraWorkerUpdate
-from l20_official.frames import SourceFrame
+from l20_official.frames import SafetyEvent, SourceFrame
 from l20_official.protocol import OfficialCommand20
 
 
@@ -75,6 +76,56 @@ def test_camera_runtime_ingests_worker_command_at_runtime_clock() -> None:
     assert runtime.camera_updates == 1
     assert runtime.arbiter.armed
     assert runtime.arbiter.tick(0.02).command == wanted
+
+
+def test_camera_runtime_uses_low_latency_smoothing_without_changing_manual_mode() -> None:
+    camera = OfficialRuntime(
+        RuntimeConfig(hand="right", input="camera"),
+        camera_target=lambda *_args: None,
+    )
+    manual = OfficialRuntime(RuntimeConfig(hand="right", input="manual"))
+
+    assert camera.smoother.max_delta_per_second == 1800.0
+    assert manual.smoother.max_delta_per_second == 600.0
+
+    target = OfficialCommand20.from_values([0] * 20)
+    for _ in range(72):
+        response = camera.smoother.apply(target, dt=0.002)
+    assert response == target
+
+
+@pytest.mark.parametrize(
+    "events",
+    [
+        (SafetyEvent.HOLD,),
+        (SafetyEvent.DISARM,),
+        (SafetyEvent.ESTOP,),
+        (SafetyEvent.ESTOP, SafetyEvent.RESET_ESTOP),
+    ],
+)
+def test_explicit_safety_event_cancels_pending_camera_auto_arm(events) -> None:
+    runtime = OfficialRuntime(
+        RuntimeConfig(hand="right", input="camera", camera_auto_arm=True),
+        camera_target=lambda *_args: None,
+    )
+    runtime.queues = RuntimeQueues(Queue(maxsize=1), Queue(), Queue(maxsize=1), Queue(maxsize=1))
+    runtime.camera_queue = Queue(maxsize=1)
+    for event in events:
+        runtime.queues.events.put(event)
+    runtime._drain_events(now=0.01)
+
+    diagnostics = CameraDiagnostics("camera:0", "TRACKING", True, 30, 30, 30, 4, "right", 0.9)
+    wanted = OfficialCommand20.from_values([20] * 20)
+    runtime.camera_queue.put(
+        CameraWorkerUpdate(SourceFrame(0.02, 3, "camera", "right", wanted), None, diagnostics)
+    )
+
+    runtime._poll_camera(now=0.02)
+
+    decision = runtime.arbiter.tick(0.02)
+    assert not decision.armed
+    assert decision.hold
+    assert decision.command != wanted
 
 
 def test_camera_display_uses_dedicated_dashboard_queue() -> None:

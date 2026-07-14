@@ -124,7 +124,10 @@ class OfficialRuntime:
         self.mapper = OfficialL20Mapper.for_hand(config.hand)
         self.safe_command = OfficialCommand20.from_values([255] * 20)
         self.arbiter = ControlArbiter(self.safe_command)
-        self.smoother = CommandSmoother(self.safe_command, max_delta_per_second=600.0)
+        smoothing_rate = 1800.0 if config.input == "camera" else 600.0
+        self.smoother = CommandSmoother(
+            self.safe_command, max_delta_per_second=smoothing_rate
+        )
         mode = {
             "manual": ControlMode.MANUAL,
             "glove": ControlMode.GLOVE,
@@ -206,15 +209,26 @@ class OfficialRuntime:
         if latest.display is not None:
             _publish_latest(self.queues.camera, latest.display)
         if latest.fatal:
-            self.arbiter.handle(SafetyEvent.DISARM, now=now)
+            self._handle_safety_event(SafetyEvent.DISARM, now=now)
             return
         if latest.command_frame is not None:
             self.camera_command_frames += 1
             frame = latest.command_frame
-            if self._camera_auto_arm_pending:
+            if self._camera_auto_arm_pending and not self.arbiter.estopped:
                 self.arbiter.arm(now=now)
                 self._camera_auto_arm_pending = False
             self.arbiter.ingest(SourceFrame(now, frame.sequence, "camera", frame.hand, frame.command))
+
+    def _handle_safety_event(self, event: SafetyEvent, *, now: float) -> None:
+        selected = SafetyEvent(event)
+        if selected in {
+            SafetyEvent.HOLD,
+            SafetyEvent.DISARM,
+            SafetyEvent.ESTOP,
+            SafetyEvent.RESET_ESTOP,
+        }:
+            self._camera_auto_arm_pending = False
+        self.arbiter.handle(selected, now=now)
 
     def _drain_events(self, now: float) -> None:
         while True:
@@ -222,7 +236,7 @@ class OfficialRuntime:
                 event = self.queues.events.get_nowait()
             except Empty:
                 return
-            self.arbiter.handle(SafetyEvent(event), now=now)
+            self._handle_safety_event(SafetyEvent(event), now=now)
 
     def _drain_manual(self, now: float) -> None:
         latest: OfficialCommand20 | None = None
@@ -334,7 +348,7 @@ class OfficialRuntime:
                 if "q" in keys:
                     break
                 if "e" in keys:
-                    self.arbiter.handle(SafetyEvent.ESTOP, now=final_time)
+                    self._handle_safety_event(SafetyEvent.ESTOP, now=final_time)
                 now = float(self.backend.data.time) if self.backend.data is not None else frames * self.backend.time_step
                 self._drain_events(now)
                 self._drain_manual(now)
@@ -369,7 +383,16 @@ class OfficialRuntime:
                     self.last_tactile = tactile
                 _publish_latest(
                     self.queues.snapshots,
-                    RuntimeSnapshot(final_time, last_decision.command, self.last_tactile, None),
+                    RuntimeSnapshot(
+                        final_time,
+                        last_decision.command,
+                        self.last_tactile,
+                        None,
+                        armed=last_decision.armed,
+                        hold=last_decision.hold,
+                        estopped=last_decision.estopped,
+                        input_mode=last_decision.mode.value,
+                    ),
                 )
                 frames += 1
                 if max_camera_frames is not None and self.camera_updates >= max_camera_frames:
