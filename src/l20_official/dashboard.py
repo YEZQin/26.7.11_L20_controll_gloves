@@ -1,9 +1,10 @@
-"""Five-tab PyQt control station for official L20 simulation and sensors."""
+"""PyQt control station for official L20 simulation and sensors."""
 
 from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass, replace
+import math
 from queue import Empty, Full
 from typing import Any
 
@@ -14,6 +15,8 @@ import pyqtgraph as pg
 from .dashboard_model import DashboardReducer, DashboardState
 from .camera_frames import CameraDisplayFrame
 from .frames import RuntimeSnapshot, SafetyEvent
+from .springvr_frames import SpringVrAction, SpringVrFeedback
+from .springvr_protocol import BONE_NAMES, hand_bone_indices
 from .tactile import FINGERS, TactileFrame, display_matrix
 
 
@@ -144,6 +147,7 @@ class ControlStationWindow(QtWidgets.QMainWindow):
         self._build_trajectory_tab()
         self._build_diagnostics_tab(state)
         self._build_camera_tab()
+        self._build_springvr_tab(state)
         self.preview_window: CameraPreviewWindow | None = None
         if state.input_mode == "camera":
             self.preview_window = CameraPreviewWindow(queues, state.hand)
@@ -233,6 +237,9 @@ class ControlStationWindow(QtWidgets.QMainWindow):
             button = QtWidgets.QPushButton(text)
             button.clicked.connect(lambda _checked=False, item=event: self.queues.events.put(item))
             layout.addWidget(button)
+            if event is SafetyEvent.ARM:
+                self.arm_button = button
+                self.arm_button.setEnabled(state.input_mode != "springvr")
         layout.addStretch(1)
         self.tabs.addTab(page, "遥操作与诊断")
 
@@ -261,6 +268,135 @@ class ControlStationWindow(QtWidgets.QMainWindow):
         self.camera_layout.addWidget(self.camera_image, 1)
         self.camera_layout.addWidget(self.camera_status)
         self.tabs.addTab(page, "摄像头遥操")
+
+    def _build_springvr_tab(self, state: DashboardState) -> None:
+        self.springvr_page = QtWidgets.QWidget()
+        page_layout = QtWidgets.QVBoxLayout(self.springvr_page)
+
+        connection_group = QtWidgets.QGroupBox("连接与启动")
+        connection_layout = QtWidgets.QVBoxLayout(connection_group)
+        self.springvr_connection_status = QtWidgets.QLabel(
+            "SDK: 未检查 | USB: 未检查 | Miiglove: 未检查 | UDP: 未检查"
+        )
+        self.springvr_sdk_status = QtWidgets.QLabel("SDK 指纹: --")
+        self.springvr_preflight_message = QtWidgets.QLabel("等待预检")
+        self.springvr_preflight_message.setWordWrap(True)
+        button_row = QtWidgets.QHBoxLayout()
+        self.springvr_launch_button = QtWidgets.QPushButton("启动并检查 Miiglove")
+        self.springvr_udp_button = QtWidgets.QPushButton("重新检查 UDP")
+        self.springvr_launch_button.clicked.connect(
+            lambda _checked=False: self.queues.events.put(SpringVrAction.LAUNCH_CHECK)
+        )
+        self.springvr_udp_button.clicked.connect(
+            lambda _checked=False: self.queues.events.put(SpringVrAction.CHECK_UDP)
+        )
+        button_row.addWidget(self.springvr_launch_button)
+        button_row.addWidget(self.springvr_udp_button)
+        connection_layout.addWidget(self.springvr_connection_status)
+        connection_layout.addWidget(self.springvr_sdk_status)
+        connection_layout.addWidget(self.springvr_preflight_message)
+        connection_layout.addLayout(button_row)
+        page_layout.addWidget(connection_group)
+
+        posture_group = QtWidgets.QGroupBox("原始姿态")
+        posture_layout = QtWidgets.QVBoxLayout(posture_group)
+        self.springvr_stream_status = QtWidgets.QLabel(
+            "0.0 FPS | age=-- ms | 总帧=0 | 有效=0 | 拒绝=0 | 丢帧=0 | 乱序=0"
+        )
+        self.springvr_protocol_status = QtWidgets.QLabel("等待有效帧")
+        self.springvr_table = QtWidgets.QTableWidget(48, 8)
+        self.springvr_table.setHorizontalHeaderLabels(
+            ("索引", "骨骼", "x", "y", "z", "w", "模长", "状态")
+        )
+        self.springvr_table.verticalHeader().setVisible(False)
+        self.springvr_table.setAlternatingRowColors(True)
+        self.springvr_table.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectRows)
+        selected_bones = set(hand_bone_indices(state.hand))
+        selected_background = QtGui.QBrush(QtGui.QColor("#fff3b0"))
+        for row, bone_name in enumerate(BONE_NAMES):
+            values = (str(row), bone_name, "--", "--", "--", "--", "--", "等待数据")
+            for column, value in enumerate(values):
+                item = QtWidgets.QTableWidgetItem(value)
+                item.setFlags(QtCore.Qt.ItemIsSelectable | QtCore.Qt.ItemIsEnabled)
+                if row in selected_bones:
+                    item.setBackground(selected_background)
+                self.springvr_table.setItem(row, column, item)
+        header = self.springvr_table.horizontalHeader()
+        header.setSectionResizeMode(0, QtWidgets.QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(1, QtWidgets.QHeaderView.ResizeToContents)
+        for column in range(2, 8):
+            header.setSectionResizeMode(column, QtWidgets.QHeaderView.Stretch)
+        position_note = QtWidgets.QLabel(
+            "说明：位置仅来自 SDK 的 8 个身体位置字段；手指段位置由方向重建，"
+            "并非独立位置传感。"
+        )
+        position_note.setWordWrap(True)
+        posture_layout.addWidget(self.springvr_stream_status)
+        posture_layout.addWidget(self.springvr_protocol_status)
+        posture_layout.addWidget(self.springvr_table)
+        posture_layout.addWidget(position_note)
+        page_layout.addWidget(posture_group, 1)
+
+        mapping_group = QtWidgets.QGroupBox("映射反馈")
+        mapping_layout = QtWidgets.QVBoxLayout(mapping_group)
+        calibration_buttons = QtWidgets.QHBoxLayout()
+        self.springvr_open_button = QtWidgets.QPushButton("张开")
+        self.springvr_fist_button = QtWidgets.QPushButton("握拳")
+        self.springvr_side_button = QtWidgets.QPushButton("侧摆")
+        for button, action in (
+            (self.springvr_open_button, SpringVrAction.CAPTURE_OPEN),
+            (self.springvr_fist_button, SpringVrAction.CAPTURE_FIST),
+            (self.springvr_side_button, SpringVrAction.CAPTURE_SIDE),
+        ):
+            button.clicked.connect(
+                lambda _checked=False, item=action: self.queues.events.put(item)
+            )
+            calibration_buttons.addWidget(button)
+        self.springvr_calibration_status = QtWidgets.QLabel(
+            "引导校准: 张开 → 握拳 → 侧摆 | 当前阶段: 未开始 | 未就绪"
+        )
+        self._springvr_armed = False
+        self._springvr_hold = False
+        self._springvr_estopped = False
+        self._springvr_watchdog_stale = True
+        self.springvr_control_status = QtWidgets.QLabel(
+            "武装=否 | 保持=否 | 急停=否 | 看门狗=超时"
+        )
+        self.springvr_raw20_status = QtWidgets.QLabel("raw20: --")
+        self.springvr_target_q16_status = QtWidgets.QLabel("target q16: --")
+        self.springvr_actual_q16_status = QtWidgets.QLabel("actual q16: --")
+        self.springvr_tracking_error_status = QtWidgets.QLabel("tracking error q16: --")
+        for label in (
+            self.springvr_raw20_status,
+            self.springvr_target_q16_status,
+            self.springvr_actual_q16_status,
+            self.springvr_tracking_error_status,
+        ):
+            label.setWordWrap(True)
+        mapping_layout.addLayout(calibration_buttons)
+        mapping_layout.addWidget(self.springvr_calibration_status)
+        mapping_layout.addWidget(self.springvr_control_status)
+        mapping_layout.addWidget(self.springvr_raw20_status)
+        mapping_layout.addWidget(self.springvr_target_q16_status)
+        mapping_layout.addWidget(self.springvr_actual_q16_status)
+        mapping_layout.addWidget(self.springvr_tracking_error_status)
+        page_layout.addWidget(mapping_group)
+
+        integrity_group = QtWidgets.QGroupBox("完整性总览")
+        integrity_layout = QtWidgets.QVBoxLayout(integrity_group)
+        self.springvr_integrity_status = QtWidgets.QLabel("手套完整性: 0/7 未通过")
+        self.springvr_integrity_details = QtWidgets.QLabel(
+            "SDK 文件 / USB 接收器 / Miiglove / UDP / 协议帧 / 校准 / 骨节活动"
+        )
+        self.springvr_integrity_details.setWordWrap(True)
+        integrity_layout.addWidget(self.springvr_integrity_status)
+        integrity_layout.addWidget(self.springvr_integrity_details)
+        page_layout.addWidget(integrity_group)
+
+        scroll = QtWidgets.QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setWidget(self.springvr_page)
+        self.tabs.addTab(scroll, "数据手套")
 
     def _slider_changed(self, slot: int, value: int) -> None:
         self.reducer.slider_event(slot, value)
@@ -295,8 +431,153 @@ class ControlStationWindow(QtWidgets.QMainWindow):
         if self.preview_window is not None:
             self.preview_window.update_camera(frame)
 
+    def update_springvr(self, feedback: SpringVrFeedback) -> None:
+        preflight = feedback.preflight
+
+        def passed(value: bool) -> str:
+            return "通过" if value else "未通过"
+
+        self.springvr_connection_status.setText(
+            f"SDK: {passed(preflight.sdk_ok)} | USB: {passed(preflight.usb_ok)} | "
+            f"Miiglove: {passed(preflight.miiglove_running or preflight.launched)} | "
+            f"UDP: {passed(preflight.udp_bound)} | 驱动: {preflight.driver or '--'}"
+        )
+        self.springvr_sdk_status.setText(
+            f"SDK 指纹: {preflight.sdk_fingerprint or '--'}"
+        )
+        self.springvr_preflight_message.setText(preflight.message or "--")
+
+        health = feedback.health
+        age = "--" if health.frame_age_ms is None else f"{health.frame_age_ms:.1f}"
+        self.springvr_stream_status.setText(
+            f"{health.fps:.1f} FPS | age={age} ms | 总帧={health.total} | "
+            f"有效={health.valid} | 拒绝={health.rejected} | 丢帧={health.dropped} | "
+            f"乱序={health.out_of_order} | stale={'是' if health.stale else '否'} | "
+            f"错误={health.last_error or '--'}"
+        )
+
+        frame = feedback.frame
+        if frame is None:
+            self.springvr_protocol_status.setText(
+                f"等待有效帧 | device=-- | hand={self.reducer.state.hand} | "
+                "command=-- | coordinate=--"
+            )
+        else:
+            self.springvr_protocol_status.setText(
+                f"device={frame.device_id} | hand={self.reducer.state.hand} | "
+                f"command={frame.command} | "
+                f"coordinate={frame.coordinate_space} | counter={frame.counter}"
+            )
+        selected_bones = set(hand_bone_indices(self.reducer.state.hand))
+        for row in range(48):
+            quaternion = (
+                frame.rotations[row]
+                if frame is not None and row < len(frame.rotations)
+                else None
+            )
+            if quaternion is None or len(quaternion) != 4 or not all(
+                math.isfinite(value) for value in quaternion
+            ):
+                values = ("--", "--", "--", "--")
+                norm_text = "--"
+                status = "等待数据" if quaternion is None else "四元数异常"
+            else:
+                values = tuple(f"{value:.6f}" for value in quaternion)
+                norm = math.sqrt(sum(value * value for value in quaternion))
+                norm_text = f"{norm:.4f}"
+                status = "正常" if 0.5 <= norm <= 1.5 else "四元数异常"
+                if row in selected_bones:
+                    motion = (
+                        health.motion_ranges[row]
+                        if row < len(health.motion_ranges)
+                        else 0.0
+                    )
+                    activity = "活动已验证" if health.complete else "活动待验证"
+                    status = f"{status} / {activity} Δ={motion:.4f}"
+            for column, value in enumerate(values, start=2):
+                self.springvr_table.item(row, column).setText(value)
+            self.springvr_table.item(row, 6).setText(norm_text)
+            self.springvr_table.item(row, 7).setText(status)
+
+        stage = feedback.calibration_stage or "未开始"
+        self.springvr_calibration_status.setText(
+            f"引导校准: 张开 → 握拳 → 侧摆 | 当前阶段: {stage} | "
+            f"{'就绪' if feedback.calibration_ready else '未就绪'}"
+        )
+        self._springvr_watchdog_stale = health.stale
+        self._refresh_springvr_control_status()
+        raw20 = ", ".join(f"{value:.1f}" for value in feedback.command.values)
+        target = ", ".join(f"{value:.4f}" for value in feedback.target_q16)
+        actual = ", ".join(f"{value:.4f}" for value in feedback.actual_q16)
+        self.springvr_raw20_status.setText(f"raw20: [{raw20}]" if raw20 else "raw20: --")
+        self.springvr_target_q16_status.setText(
+            f"target q16: [{target}]" if target else "target q16: --"
+        )
+        self.springvr_actual_q16_status.setText(
+            f"actual q16: [{actual}]" if actual else "actual q16: --"
+        )
+        if feedback.target_q16 and len(feedback.target_q16) == len(feedback.actual_q16):
+            error = ", ".join(
+                f"{abs(target_value - actual_value):.4f}"
+                for target_value, actual_value in zip(
+                    feedback.target_q16, feedback.actual_q16
+                )
+            )
+            self.springvr_tracking_error_status.setText(f"tracking error q16: [{error}]")
+        else:
+            self.springvr_tracking_error_status.setText("tracking error q16: --")
+
+        check_names = {
+            "sdk": "SDK 文件",
+            "usb": "USB 接收器",
+            "miiglove": "Miiglove",
+            "udp": "UDP",
+            "protocol": "协议帧",
+            "calibration": "校准",
+            "motion": "骨节活动",
+        }
+        checks = feedback.integrity_checks
+        passed_count = sum(ok for _name, ok, _detail in checks)
+        all_passed = bool(checks) and passed_count == len(checks)
+        self.springvr_integrity_status.setText(
+            f"手套完整性: {passed_count}/{len(checks)} "
+            f"{'通过' if all_passed else '未通过'}"
+        )
+        self.springvr_integrity_details.setText(
+            "\n".join(
+                f"{'✓' if ok else '✗'} {check_names.get(name, name)}: "
+                f"{'通过' if ok else '未通过'}{f' — {detail}' if detail else ''}"
+                for name, ok, detail in checks
+            )
+            or "无完整性数据"
+        )
+        required_checks = set(check_names)
+        actual_checks = {name for name, _ok, _detail in checks}
+        self.arm_button.setEnabled(
+            self.reducer.state.input_mode != "springvr"
+            or (
+                feedback.calibration_ready
+                and health.complete
+                and not health.stale
+                and actual_checks == required_checks
+                and all_passed
+            )
+        )
+
+    def _refresh_springvr_control_status(self) -> None:
+        self.springvr_control_status.setText(
+            f"武装={'是' if self._springvr_armed else '否'} | "
+            f"保持={'是' if self._springvr_hold else '否'} | "
+            f"急停={'是' if self._springvr_estopped else '否'} | "
+            f"看门狗={'超时' if self._springvr_watchdog_stale else '正常'}"
+        )
+
     def update_control_state(self, snapshot: RuntimeSnapshot) -> None:
         _update_control_status(self.camera_control_status, snapshot)
+        self._springvr_armed = snapshot.armed
+        self._springvr_hold = snapshot.hold
+        self._springvr_estopped = snapshot.estopped
+        self._refresh_springvr_control_status()
         self.diagnostics.setText(
             f"映射: {self.reducer.state.mapping_profile}\n"
             f"输入: {snapshot.input_mode}\n"
@@ -327,6 +608,8 @@ class ControlStationWindow(QtWidgets.QMainWindow):
                 self.update_tactile(latest.tactile)
             if isinstance(latest.camera, CameraDisplayFrame):
                 self.update_camera(latest.camera)
+            if isinstance(latest.springvr, SpringVrFeedback):
+                self.update_springvr(latest.springvr)
         elif isinstance(latest, TactileFrame):
             self.update_tactile(latest)
         elif latest is None:

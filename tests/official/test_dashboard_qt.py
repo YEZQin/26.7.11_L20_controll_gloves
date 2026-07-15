@@ -7,13 +7,16 @@ import numpy as np
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt5 import QtWidgets
+from PyQt5 import QtCore, QtWidgets
 
 from l20_official.dashboard import ControlStationWindow, DashboardQueues
 from l20_official.dashboard_model import DashboardState
 from l20_official.camera_frames import CameraDiagnostics, CameraDisplayFrame
 from l20_official.frames import RuntimeSnapshot
 from l20_official.protocol import OfficialCommand20
+from l20_official.springvr_frames import SpringVrAction, SpringVrFeedback, SpringVrPreflight
+from l20_official.springvr_health import SpringVrHealthSnapshot
+from l20_official.springvr_protocol import SpringVrFrame, hand_bone_indices
 
 
 def app() -> QtWidgets.QApplication:
@@ -24,15 +27,287 @@ def queues() -> DashboardQueues:
     return DashboardQueues(Queue(maxsize=1), Queue(), Queue(maxsize=1), Queue(maxsize=1))
 
 
-def test_dashboard_has_five_tabs_and_twenty_sliders() -> None:
+def springvr_feedback(
+    *,
+    frame: SpringVrFrame | None = None,
+    age_ms: float | None = 10.0,
+    complete: bool = True,
+    stale: bool = False,
+    calibration_ready: bool = True,
+    checks: tuple[tuple[str, bool, str], ...] | None = None,
+    target_q16: tuple[float, ...] = tuple(float(index) for index in range(16)),
+    actual_q16: tuple[float, ...] = tuple(float(index) + 0.25 for index in range(16)),
+) -> SpringVrFeedback:
+    if frame is None and age_ms is not None:
+        frame = SpringVrFrame(
+            1.0,
+            2,
+            1,
+            0,
+            "local",
+            ((0.0, 0.0, 0.0),) * 8,
+            (0.0,) * 53,
+            ((0.0, 0.0, 0.0, 1.0),) * 48,
+            42,
+        )
+    preflight = SpringVrPreflight(
+        True, True, "libusb0", True, False, True, "ready", "abc123"
+    )
+    health = SpringVrHealthSnapshot(
+        30.0,
+        age_ms,
+        120,
+        118,
+        2,
+        3,
+        1,
+        stale,
+        complete,
+        42,
+        (0.03,) * 48,
+        "",
+    )
+    integrity = checks or (
+        ("sdk", True, ""),
+        ("usb", True, ""),
+        ("miiglove", True, ""),
+        ("udp", True, ""),
+        ("protocol", True, ""),
+        ("calibration", True, ""),
+        ("motion", True, ""),
+    )
+    return SpringVrFeedback(
+        preflight,
+        frame,
+        health,
+        "side",
+        calibration_ready,
+        OfficialCommand20.from_values(range(20)),
+        target_q16,
+        actual_q16,
+        integrity,
+    )
+
+
+def test_dashboard_has_six_tabs_twenty_sliders_and_48_quaternion_rows() -> None:
     application = app()
     window = ControlStationWindow(queues(), DashboardState.initial("right"))
     assert [window.tabs.tabText(i) for i in range(window.tabs.count())] == [
-        "关节控制", "触觉传感", "原始轨迹", "遥操作与诊断", "摄像头遥操"
+        "关节控制", "触觉传感", "原始轨迹", "遥操作与诊断", "摄像头遥操", "数据手套"
     ]
     assert len(window.joint_sliders) == 20
     assert all(not window.joint_sliders[i].isEnabled() for i in range(11, 15))
     assert "HARDWARE OUTPUT DISABLED" in window.banner.text()
+    assert window.springvr_table.rowCount() == 48
+    assert window.springvr_table.columnCount() == 8
+    assert [
+        window.springvr_table.horizontalHeaderItem(column).text()
+        for column in range(window.springvr_table.columnCount())
+    ] == ["索引", "骨骼", "x", "y", "z", "w", "模长", "状态"]
+    assert {
+        group.title() for group in window.springvr_page.findChildren(QtWidgets.QGroupBox)
+    } == {"连接与启动", "原始姿态", "映射反馈", "完整性总览"}
+    window.close()
+    application.processEvents()
+
+
+def test_springvr_table_uses_official_names_read_only_and_highlights_selected_hand() -> None:
+    application = app()
+    window = ControlStationWindow(
+        queues(), DashboardState.initial("right", input_mode="springvr")
+    )
+
+    assert window.springvr_table.item(13, 1).text() == "right_hand"
+    assert window.springvr_table.item(18, 1).text() == "right_thumb_proximal"
+    assert not (
+        window.springvr_table.item(13, 2).flags() & QtCore.Qt.ItemIsEditable
+    )
+    highlighted = {
+        row
+        for row in range(48)
+        if window.springvr_table.item(row, 0).background().color().name() == "#fff3b0"
+    }
+    assert highlighted == set(hand_bone_indices("right"))
+    window.close()
+    application.processEvents()
+
+
+def test_springvr_buttons_publish_exact_reliable_actions() -> None:
+    application = app()
+    channel = queues()
+    window = ControlStationWindow(
+        channel, DashboardState.initial("right", input_mode="springvr")
+    )
+
+    expected = (
+        (window.springvr_launch_button, SpringVrAction.LAUNCH_CHECK),
+        (window.springvr_udp_button, SpringVrAction.CHECK_UDP),
+        (window.springvr_open_button, SpringVrAction.CAPTURE_OPEN),
+        (window.springvr_fist_button, SpringVrAction.CAPTURE_FIST),
+        (window.springvr_side_button, SpringVrAction.CAPTURE_SIDE),
+    )
+    for button, action in expected:
+        button.click()
+        assert channel.events.get_nowait() is action
+    window.close()
+    application.processEvents()
+
+
+def test_springvr_feedback_updates_all_metrics_quaternions_and_integrity() -> None:
+    application = app()
+    window = ControlStationWindow(
+        queues(), DashboardState.initial("right", input_mode="springvr")
+    )
+
+    window.update_springvr(springvr_feedback())
+
+    assert all(
+        term in window.springvr_connection_status.text()
+        for term in ("SDK: 通过", "USB: 通过", "Miiglove: 通过", "UDP: 通过")
+    )
+    assert "abc123" in window.springvr_sdk_status.text()
+    assert all(
+        term in window.springvr_stream_status.text()
+        for term in (
+            "30.0 FPS", "10.0 ms", "总帧=120", "有效=118", "拒绝=2",
+            "丢帧=3", "乱序=1",
+        )
+    )
+    assert all(
+        term in window.springvr_protocol_status.text()
+        for term in (
+            "device=2", "hand=right", "command=0", "coordinate=local", "counter=42"
+        )
+    )
+    assert "side" in window.springvr_calibration_status.text()
+    assert "就绪" in window.springvr_calibration_status.text()
+    assert "0.0" in window.springvr_raw20_status.text()
+    assert "19.0" in window.springvr_raw20_status.text()
+    assert "15.0000" in window.springvr_target_q16_status.text()
+    assert "15.2500" in window.springvr_actual_q16_status.text()
+    assert window.springvr_table.item(13, 6).text() == "1.0000"
+    assert "正常" in window.springvr_table.item(13, 7).text()
+    assert "7/7" in window.springvr_integrity_status.text()
+    assert "SDK 文件" in window.springvr_integrity_details.text()
+    assert "骨节活动" in window.springvr_integrity_details.text()
+    assert window.arm_button.isEnabled()
+    window.close()
+    application.processEvents()
+
+
+def test_springvr_mapping_feedback_shows_control_and_watchdog_state() -> None:
+    application = app()
+    window = ControlStationWindow(
+        queues(), DashboardState.initial("right", input_mode="springvr")
+    )
+
+    window.update_springvr(springvr_feedback(stale=False))
+    window.update_control_state(
+        RuntimeSnapshot(
+            0.25,
+            OfficialCommand20.from_values([20] * 20),
+            armed=True,
+            hold=False,
+            estopped=False,
+            input_mode="springvr",
+        )
+    )
+
+    assert all(
+        term in window.springvr_control_status.text()
+        for term in ("武装=是", "保持=否", "急停=否", "看门狗=正常")
+    )
+    window.close()
+    application.processEvents()
+
+
+def test_springvr_feedback_handles_no_frame_unknown_age_and_empty_q16() -> None:
+    application = app()
+    window = ControlStationWindow(
+        queues(), DashboardState.initial("right", input_mode="springvr")
+    )
+    feedback = springvr_feedback(
+        frame=None,
+        age_ms=None,
+        complete=False,
+        stale=True,
+        calibration_ready=False,
+        checks=(("sdk", False, "missing"),),
+        target_q16=(),
+        actual_q16=(),
+    )
+
+    window.update_springvr(feedback)
+
+    assert "-- ms" in window.springvr_stream_status.text()
+    assert "等待有效帧" in window.springvr_protocol_status.text()
+    assert window.springvr_table.item(0, 2).text() == "--"
+    assert "--" in window.springvr_target_q16_status.text()
+    assert "0/1" in window.springvr_integrity_status.text()
+    assert not window.arm_button.isEnabled()
+    window.close()
+    application.processEvents()
+
+
+def test_springvr_arm_requires_all_integrity_checks_and_other_modes_do_not_regress() -> None:
+    application = app()
+    springvr_window = ControlStationWindow(
+        queues(), DashboardState.initial("right", input_mode="springvr")
+    )
+    failed_checks = list(springvr_feedback().integrity_checks)
+    failed_checks[3] = ("udp", False, "not bound")
+    springvr_window.update_springvr(
+        springvr_feedback(checks=tuple(failed_checks))
+    )
+    assert not springvr_window.arm_button.isEnabled()
+
+    manual_window = ControlStationWindow(queues(), DashboardState.initial("right"))
+    assert manual_window.arm_button.isEnabled()
+    springvr_window.close()
+    manual_window.close()
+    application.processEvents()
+
+
+def test_springvr_arm_requires_calibration_complete_motion_and_fresh_data() -> None:
+    application = app()
+    window = ControlStationWindow(
+        queues(), DashboardState.initial("right", input_mode="springvr")
+    )
+
+    for feedback in (
+        springvr_feedback(calibration_ready=False),
+        springvr_feedback(complete=False),
+        springvr_feedback(stale=True),
+    ):
+        window.update_springvr(feedback)
+        assert not window.arm_button.isEnabled()
+
+    window.update_springvr(springvr_feedback())
+    assert window.arm_button.isEnabled()
+    window.close()
+    application.processEvents()
+
+
+def test_runtime_snapshot_updates_springvr_feedback_when_present() -> None:
+    application = app()
+    channel = queues()
+    window = ControlStationWindow(
+        channel, DashboardState.initial("right", input_mode="springvr")
+    )
+    feedback = springvr_feedback()
+    channel.snapshots.put(
+        RuntimeSnapshot(
+            0.25,
+            OfficialCommand20.from_values([20] * 20),
+            input_mode="springvr",
+            springvr=feedback,
+        )
+    )
+
+    window._consume_snapshots()
+
+    assert "30.0 FPS" in window.springvr_stream_status.text()
+    assert window.springvr_table.item(13, 1).text() == "right_hand"
     window.close()
     application.processEvents()
 
