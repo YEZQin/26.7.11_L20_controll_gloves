@@ -94,6 +94,10 @@ def parser() -> argparse.ArgumentParser:
     springvr_check.add_argument("--sdk-root", type=Path)
     springvr_check.add_argument("--host", default="0.0.0.0")
     springvr_check.add_argument("--port", type=int, default=7655)
+    springvr_check.add_argument(
+        "--launch", action="store_true",
+        help="显式启动已校验的 Miiglove；默认仅执行只读检查",
+    )
 
     springvr_listen = commands.add_parser(
         "springvr-listen", help="仅监听并校验 Miiglove SpringVR UDP 二进制帧"
@@ -170,7 +174,8 @@ def dispatch(args: argparse.Namespace) -> int:
         print(f"model={path} verified=true hardware_output=false")
         return 0
     if args.command == "springvr-check":
-        result = MiigloveLauncher(args.sdk_root).check_and_launch()
+        launcher = MiigloveLauncher(args.sdk_root)
+        result = launcher.check_and_launch() if args.launch else launcher.check()
         udp_bound = False
         udp_message = ""
         receiver = None

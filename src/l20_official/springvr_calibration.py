@@ -10,7 +10,7 @@ from typing import Mapping, Sequence
 
 import numpy as np
 
-from .springvr_protocol import Quaternion, SpringVrFrame
+from .springvr_protocol import BONE_NAMES, Quaternion, SpringVrFrame
 
 
 MINIMUM_FRAMES = 20
@@ -19,6 +19,9 @@ STABILITY_PERCENTILE = 95.0
 MAXIMUM_STABLE_ANGLE = 0.05
 SIDE_LOW_PERCENTILE = 5.0
 SIDE_HIGH_PERCENTILE = 95.0
+MAXIMUM_SAMPLE_GAP_SECONDS = 0.150
+MAXIMUM_MEDIAN_INTERVAL_SECONDS = 0.050
+MAXIMUM_INTERVAL_IQR_RATIO = 0.75
 
 
 class CalibrationStage(str, Enum):
@@ -291,6 +294,7 @@ class SpringVrCalibrationSession:
             raise ValueError(f"{stage.value} calibration requires at least {MINIMUM_FRAMES} frames")
         if any(len(frame.rotations) != 48 for frame in captured):
             raise ValueError("calibration frames must contain 48 rotations")
+        self._validate_timing(captured)
         sample_device_id, sample_coordinate_space = self._validate_sample_identity(captured)
         if stage is CalibrationStage.OPEN:
             self._validate_stability(stage, captured)
@@ -306,6 +310,26 @@ class SpringVrCalibrationSession:
             self._sample_device_id = sample_device_id
             self._sample_coordinate_space = sample_coordinate_space
         self._frames[stage] = captured
+
+    @staticmethod
+    def _validate_timing(frames: Sequence[SpringVrFrame]) -> None:
+        times = np.asarray([frame.received_at for frame in frames], dtype=float)
+        if not np.all(np.isfinite(times)):
+            raise ValueError("calibration received_at values must be finite")
+        intervals = np.diff(times)
+        if np.any(intervals <= 0.0):
+            raise ValueError("calibration received_at values must be strictly increasing")
+        maximum = float(np.max(intervals))
+        if maximum > MAXIMUM_SAMPLE_GAP_SECONDS and not math.isclose(
+            maximum, MAXIMUM_SAMPLE_GAP_SECONDS, rel_tol=0.0, abs_tol=1e-12
+        ):
+            raise ValueError("calibration frame gap exceeds 150 ms")
+        median = float(np.median(intervals))
+        if median > MAXIMUM_MEDIAN_INTERVAL_SECONDS:
+            raise ValueError("calibration stable frame rate is below 20 Hz")
+        lower, upper = np.percentile(intervals, (25.0, 75.0))
+        if float(upper - lower) / median > MAXIMUM_INTERVAL_IQR_RATIO:
+            raise ValueError("calibration frame interval jitter is too severe")
 
     def _validate_sample_identity(self, frames: Sequence[SpringVrFrame]) -> tuple[int, str]:
         device_id = self._sample_device_id if self._sample_device_id is not None else frames[0].device_id
@@ -338,7 +362,9 @@ class SpringVrCalibrationSession:
             if deviation > MAXIMUM_STABLE_ANGLE and not math.isclose(
                 deviation, MAXIMUM_STABLE_ANGLE, rel_tol=0.0, abs_tol=1e-12
             ):
-                raise ValueError(f"{stage.value} bone {bone} samples are unstable")
+                raise ValueError(
+                    f"{stage.value} bone {bone} samples are unstable ({BONE_NAMES[bone]})"
+                )
 
     def _flex_axes(self, frames: Sequence[SpringVrFrame] | None = None) -> dict[int, tuple[tuple[float, float, float], float]]:
         fist_frames = tuple(frames) if frames is not None else self._require(CalibrationStage.FIST)
@@ -349,7 +375,10 @@ class SpringVrCalibrationSession:
             median = tuple(float(value) for value in np.median(np.asarray(vectors), axis=0))
             span = math.sqrt(sum(value * value for value in median))
             if _span_is_insufficient(span):
-                raise ValueError(f"bone {bone} flex span {span:.3f} is below 0.15 rad")
+                raise ValueError(
+                    f"bone {bone} flex span {span:.3f} is below 0.15 rad "
+                    f"({BONE_NAMES[bone]})"
+                )
             axes[bone] = (tuple(value / span for value in median), span)
         return axes
 
@@ -376,8 +405,13 @@ class SpringVrCalibrationSession:
                 low, high = _percentile_span([_projection(sample, axis) for sample in residuals])
                 if _span_is_insufficient(high - low):
                     if finger == 0 and component == 1:
-                        raise ValueError("thumb opposition/slot10 span insufficient")
-                    raise ValueError(f"bone {bone} side span insufficient")
+                        raise ValueError(
+                            "thumb opposition/slot10 span insufficient "
+                            f"({BONE_NAMES[bone]})"
+                        )
+                    raise ValueError(
+                        f"bone {bone} side span insufficient ({BONE_NAMES[bone]})"
+                    )
                 axes.append(axis)
             learned[bone] = tuple(axes)
         return learned

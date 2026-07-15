@@ -228,7 +228,7 @@ class MiigloveLauncher:
         self._run = run
         self._popen = popen
 
-    def check_and_launch(self) -> SpringVrPreflight:
+    def _preflight(self, *, launch: bool) -> SpringVrPreflight:
         messages: list[str] = []
         try:
             fingerprint = verify_sdk(
@@ -249,7 +249,7 @@ class MiigloveLauncher:
             messages.append(process_error)
 
         launched = False
-        if sdk_ok and not running and not process_error:
+        if launch and sdk_ok and usb_ok and not running and not process_error:
             exe = (self.sdk_root / Path(MIIGLOVE_RELATIVE_PATH)).resolve()
             try:
                 self._popen([str(exe)], cwd=str(exe.parent))
@@ -262,6 +262,8 @@ class MiigloveLauncher:
                 )
         elif running:
             messages.append("Reusing the running Miiglove process")
+        elif not launch and not process_error:
+            messages.append("Miiglove is not running; use an explicit launch action if needed")
 
         return SpringVrPreflight(
             sdk_ok=sdk_ok,
@@ -273,3 +275,11 @@ class MiigloveLauncher:
             message="; ".join(messages),
             sdk_fingerprint=fingerprint,
         )
+
+    def check(self) -> SpringVrPreflight:
+        """Run SDK, USB and process checks without starting any process."""
+        return self._preflight(launch=False)
+
+    def check_and_launch(self) -> SpringVrPreflight:
+        """Run preflight and launch only a verified EXE with a ready USB receiver."""
+        return self._preflight(launch=True)

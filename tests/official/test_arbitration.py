@@ -47,6 +47,20 @@ def test_camera_requires_arm_and_disarms_after_150ms() -> None:
     assert not result.armed
 
 
+def test_springvr_requires_explicit_arm_and_starts_in_hold() -> None:
+    arbiter = ControlArbiter(command(255), watchdog_seconds=0.150)
+    arbiter.select_mode(ControlMode.SPRINGVR, now=0.0)
+
+    initial = arbiter.tick(0.0)
+    assert initial.hold and not initial.armed
+    assert not arbiter.ingest(frame("springvr", 0.01, 1, 20))
+    assert arbiter.last_command == command(255)
+
+    arbiter.handle(SafetyEvent.ARM, now=0.02)
+    assert arbiter.ingest(frame("springvr", 0.03, 2, 20))
+    assert arbiter.tick(0.03).command == command(20)
+
+
 def test_estop_has_priority_and_requires_explicit_reset() -> None:
     arbiter = ControlArbiter(command(255))
     arbiter.select_mode(ControlMode.GLOVE, now=1.0)

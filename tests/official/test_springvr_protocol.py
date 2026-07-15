@@ -1,9 +1,10 @@
 import socket
+from types import SimpleNamespace
 
 import pytest
 
 from l20_official.springvr_protocol import decode_springvr_datagram, hand_bone_indices
-from l20_official.springvr_receiver import SpringVrUdpReceiver
+from l20_official.springvr_receiver import SpringVrUdpReceiver, configure_udp_exclusivity
 
 from .springvr_packets import make_springvr_packet
 
@@ -14,7 +15,24 @@ def test_decoder_reads_documented_1093_byte_layout() -> None:
     assert frame.coordinate_space == "local"
     assert len(frame.positions) == 8 and len(frame.blendshapes) == 53
     assert len(frame.rotations) == 48 and frame.rotations[13] == (0.0, 0.0, 0.0, 1.0)
+    assert frame.raw_rotation_norms == (1.0,) * 48
     assert hand_bone_indices("right") == (13,) + tuple(range(18, 33))
+
+
+def test_decoder_preserves_raw_norm_while_normalizing_control_rotation() -> None:
+    rotations = list(((0.0, 0.0, 0.0, 1.0),) * 48)
+    rotations[13] = (0.0, 0.0, 0.0, 1.2)
+    frame = decode_springvr_datagram(
+        make_springvr_packet(rotations=tuple(rotations)), received_at=0.0
+    )
+    assert frame.raw_rotation_norms[13] == pytest.approx(1.2)
+    assert frame.rotations[13] == pytest.approx((0.0, 0.0, 0.0, 1.0))
+
+    rotations[13] = (0.0, 0.0, 0.0, 1.51)
+    with pytest.raises(ValueError, match="norm"):
+        decode_springvr_datagram(
+            make_springvr_packet(rotations=tuple(rotations)), received_at=0.0
+        )
 
 
 @pytest.mark.parametrize("mutation", ["short", "header", "length", "tail", "nan", "zero"])
@@ -43,3 +61,50 @@ def test_udp_receiver_returns_a_decoded_frame() -> None:
         frame = receiver.receive_once(timeout=1.0)
         sender.close()
     assert frame.counter == 19
+
+
+@pytest.mark.parametrize("flag", [2, 255])
+def test_decoder_rejects_unknown_coordinate_space_flags(flag: int) -> None:
+    packet = bytearray(make_springvr_packet())
+    packet[8] = flag
+    with pytest.raises(ValueError, match="coordinate"):
+        decode_springvr_datagram(bytes(packet), received_at=0.0)
+
+
+def test_windows_udp_socket_is_exclusive_without_reuseaddr() -> None:
+    calls: list[tuple[int, int, int]] = []
+    fake = SimpleNamespace(setsockopt=lambda *args: calls.append(args))
+
+    configure_udp_exclusivity(fake, windows=True)
+
+    assert all(option != socket.SO_REUSEADDR for _level, option, _value in calls)
+    assert calls == [(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)]
+
+
+def test_exclusive_fake_socket_rejects_a_second_bind_without_real_udp() -> None:
+    bound: set[tuple[str, int]] = set()
+
+    class FakeSocket:
+        def __init__(self, *_args) -> None:
+            self.address: tuple[str, int] | None = None
+
+        def setsockopt(self, _level: int, option: int, value: int) -> None:
+            assert (option, value) == (socket.SO_EXCLUSIVEADDRUSE, 1)
+
+        def bind(self, address: tuple[str, int]) -> None:
+            if address in bound:
+                raise OSError("exclusive address already in use")
+            bound.add(address)
+            self.address = address
+
+        def getsockname(self):
+            return self.address
+
+        def close(self) -> None:
+            if self.address is not None:
+                bound.discard(self.address)
+
+    first = SpringVrUdpReceiver("0.0.0.0", 7655, socket_factory=FakeSocket)
+    with pytest.raises(OSError, match="already in use"):
+        SpringVrUdpReceiver("0.0.0.0", 7655, socket_factory=FakeSocket)
+    first.close()

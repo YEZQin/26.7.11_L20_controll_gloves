@@ -17,7 +17,7 @@ git diff --check
 git status --short
 ```
 
-`springvr-check` 可能启动真实 Miiglove，因此未把它作为无硬件自动验收命令执行；`springvr-listen` 也未绑定真实 UDP 端口。当前交付只能依据构造帧和自动测试确认协议与软件链路。USB 接收器、在线帧、真实动作、断流 150 ms 和恢复不自动 ARM 必须按手册在硬件接入后验证；未观察到有效在线帧不得声称硬件验收通过。
+`springvr-check` 默认是只读检查；只有显式 `springvr-check --launch` 才可能启动真实 Miiglove，因此未执行该启动形式。`springvr-listen` 也未绑定真实 UDP 端口。当前交付只能依据注入式 socket/进程检查、构造帧和自动测试确认协议与软件链路。USB 接收器、在线帧、真实动作、断流 150 ms 和恢复不自动 ARM 必须按手册在硬件接入后验证；未观察到有效在线帧不得声称硬件验收通过。
 
 平台保持 **SIMULATION ONLY / HARDWARE OUTPUT DISABLED**。`validate --hand both` 的左右手结果必须包含 `hardware_output=false`，SpringVR CLI 正常与错误输出也明确保留此边界。
 

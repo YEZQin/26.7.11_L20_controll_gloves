@@ -39,7 +39,49 @@ def test_every_selected_bone_must_move_for_integrity() -> None:
     for index in (13,) + tuple(range(18, 33)):
         moving[index] = (0.05, 0.0, 0.0, 0.9987492178)
     monitor.accept(frame(2, 1.02, tuple(moving)))
+    monitor.accept(frame(3, 1.03, tuple(moving)))
+    monitor.accept(frame(4, 1.04, tuple(moving)))
     assert monitor.snapshot(1.02).complete
+
+
+def test_slow_progressive_motion_passes_without_a_large_adjacent_jump() -> None:
+    monitor = SpringVrIntegrityMonitor("right", motion_threshold=0.02)
+    monitor.accept(frame(1, 1.0))
+    selected = (13,) + tuple(range(18, 33))
+    for counter, angle in enumerate((0.005, 0.010, 0.015, 0.021, 0.023, 0.025), 2):
+        rotations = list(((0.0, 0.0, 0.0, 1.0),) * 48)
+        for index in selected:
+            rotations[index] = (angle / 2.0, 0.0, 0.0, (1.0 - (angle / 2.0) ** 2) ** 0.5)
+        monitor.accept(frame(counter, 1.0 + counter / 100.0, tuple(rotations)))
+    assert monitor.snapshot(1.1).complete
+
+
+def test_single_frame_spike_does_not_permanently_pass_motion_integrity() -> None:
+    monitor = SpringVrIntegrityMonitor("right", motion_threshold=0.02)
+    monitor.accept(frame(1, 1.0))
+    moving = list(((0.0, 0.0, 0.0, 1.0),) * 48)
+    for index in (13,) + tuple(range(18, 33)):
+        moving[index] = (0.05, 0.0, 0.0, 0.9987492178)
+    monitor.accept(frame(2, 1.01, tuple(moving)))
+    monitor.accept(frame(3, 1.02))
+    monitor.accept(frame(4, 1.03))
+    assert not monitor.snapshot(1.03).complete
+
+
+def test_reset_clears_motion_confirmation_but_preserves_accumulated_range() -> None:
+    monitor = SpringVrIntegrityMonitor("right", motion_threshold=0.02)
+    monitor.accept(frame(1, 1.0))
+    moving = list(((0.0, 0.0, 0.0, 1.0),) * 48)
+    for index in (13,) + tuple(range(18, 33)):
+        moving[index] = (0.05, 0.0, 0.0, 0.9987492178)
+    for counter in (2, 3, 4):
+        monitor.accept(frame(counter, 1.0 + counter / 100.0, tuple(moving)))
+    before = monitor.snapshot(1.04)
+    assert before.complete
+    monitor.reset_session()
+    after = monitor.snapshot(1.05)
+    assert not after.complete
+    assert after.motion_ranges == before.motion_ranges
 
 
 def test_explicit_rejection_records_the_reason() -> None:

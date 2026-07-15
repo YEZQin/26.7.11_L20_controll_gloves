@@ -129,6 +129,44 @@ def test_missing_process_launches_only_verified_exe_with_argument_list_and_cwd(
     assert popen_calls == [([str(exe)], {"cwd": str(exe.parent)})]
 
 
+def test_usb_failure_never_launches_even_when_sdk_and_process_checks_succeed(
+    tmp_path: Path,
+) -> None:
+    manifest = _write_sdk(tmp_path)
+    popen_calls: list[object] = []
+
+    def run(args: list[str], **_kwargs: object) -> SimpleNamespace:
+        if args[0].casefold().endswith("powershell.exe"):
+            return _completed('{"devices":[],"libusb0":"Stopped"}')
+        return _completed("")
+
+    result = MiigloveLauncher(
+        tmp_path,
+        manifest_path=manifest,
+        run=run,
+        popen=lambda *args, **kwargs: popen_calls.append((args, kwargs)),
+    ).check_and_launch()
+
+    assert result.sdk_ok and not result.usb_ok
+    assert not result.launched
+    assert popen_calls == []
+
+
+def test_read_only_check_never_launches_miiglove(tmp_path: Path) -> None:
+    manifest = _write_sdk(tmp_path)
+    run, _calls = _run_with_tasklist("")
+    popen_calls: list[object] = []
+    result = MiigloveLauncher(
+        tmp_path,
+        manifest_path=manifest,
+        run=run,
+        popen=lambda *args, **kwargs: popen_calls.append((args, kwargs)),
+    ).check()
+    assert result.sdk_ok and result.usb_ok
+    assert not result.launched and not result.miiglove_running
+    assert popen_calls == []
+
+
 def test_tasklist_oserror_never_launches_miiglove(tmp_path: Path) -> None:
     manifest = _write_sdk(tmp_path)
 

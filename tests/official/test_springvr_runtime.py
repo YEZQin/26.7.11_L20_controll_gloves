@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+from dataclasses import replace
 import math
 from pathlib import Path
 from queue import Queue
+from types import SimpleNamespace
 
 import pytest
 
@@ -29,6 +31,7 @@ def _frame(
     received_at: float = 1.0,
     device_id: int = 2,
     command: int = 0,
+    coordinate_space: str = "local",
     rotations: tuple[tuple[float, float, float, float], ...] | None = None,
 ) -> SpringVrFrame:
     return SpringVrFrame(
@@ -36,7 +39,7 @@ def _frame(
         device_id=device_id,
         id_quantity=1,
         command=command,
-        coordinate_space="local",
+        coordinate_space=coordinate_space,
         positions=((0.0, 0.0, 0.0),) * 8,
         blendshapes=(0.0,) * 53,
         rotations=rotations or (IDENTITY,) * 48,
@@ -68,6 +71,39 @@ class FakeLauncher:
     def check_and_launch(self) -> SpringVrPreflight:
         self.calls += 1
         return self.result
+
+
+class RecordingBackend:
+    backend_name = "recording"
+    time_step = 0.002
+    model = None
+    data = None
+
+    def __init__(self) -> None:
+        self.holds = 0
+        self.commands: list[dict[str, float]] = []
+        self.steps = 0
+
+    def load(self) -> None:
+        pass
+
+    def poll_keys(self) -> set[str]:
+        return set()
+
+    def hold(self) -> None:
+        self.holds += 1
+
+    def command(self, command: dict[str, float]) -> None:
+        self.commands.append(command)
+
+    def step(self) -> None:
+        self.steps += 1
+
+    def get_state(self):
+        return SimpleNamespace(positions={}, simulation_time=self.steps * self.time_step)
+
+    def shutdown(self) -> None:
+        pass
 
 
 def _queues() -> RuntimeQueues:
@@ -162,6 +198,61 @@ def test_springvr_mode_is_distinct_and_never_auto_arms() -> None:
 
     assert runtime.arbiter.mode is ControlMode.SPRINGVR
     assert not runtime.arbiter.armed
+    assert runtime.arbiter.hold
+
+
+def test_unarmed_springvr_mapping_cannot_change_arbiter_command_then_arm_allows_it(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "calibration.json"
+    _calibration().save(path)
+    receiver = FakeReceiver([
+        _frame(counter=1, rotations=_moving_selected_rotations(0.5)),
+    ])
+    runtime = OfficialRuntime(
+        RuntimeConfig(
+            input="springvr", springvr_launch=False, springvr_device_id=2,
+            springvr_calibration_path=path,
+        ),
+        springvr_receiver=receiver,
+    )
+    runtime._load_springvr_calibration()
+
+    runtime._poll_springvr(now=0.01, wall_now=1.0)
+    assert runtime.arbiter.last_command == runtime.safe_command
+    assert runtime.arbiter.tick(0.01).hold
+
+    runtime.arbiter.arm(now=0.02)
+    receiver.frames.append(
+        _frame(counter=2, received_at=1.01, rotations=_moving_selected_rotations(0.5))
+    )
+    runtime._poll_springvr(now=0.03, wall_now=1.01)
+    assert runtime.arbiter.last_command.values[0] == pytest.approx(127.5)
+
+
+def test_full_runtime_holds_backend_and_never_commands_before_springvr_arm(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "calibration.json"
+    _calibration().save(path)
+    backend = RecordingBackend()
+    runtime = OfficialRuntime(
+        RuntimeConfig(
+            input="springvr", springvr_launch=False, springvr_device_id=2,
+            springvr_calibration_path=path,
+        ),
+        backend=backend,  # type: ignore[arg-type]
+        springvr_receiver=FakeReceiver([
+            _frame(counter=1, rotations=_moving_selected_rotations(0.5))
+        ]),
+    )
+
+    result = runtime.run(max_frames=1)
+
+    assert result.hold and not result.armed
+    assert backend.holds == 1
+    assert backend.commands == []
+    assert result.final_command == runtime.safe_command
 
 
 def test_springvr_stale_transition_disarms_exactly_once() -> None:
@@ -390,7 +481,10 @@ def test_first_device_frame_loads_default_device_hand_calibration(
     rotations[18] = _axis_angle_x(0.5)
     runtime = OfficialRuntime(
         RuntimeConfig(hand="right", input="springvr"),
-        springvr_receiver=FakeReceiver([_frame(rotations=tuple(rotations))]),
+        springvr_receiver=FakeReceiver([
+            _frame(counter=index, received_at=1.0 + index / 100.0, rotations=tuple(rotations))
+            for index in range(1, 4)
+        ]),
         springvr_launcher=launcher,
     )
     runtime._start_springvr()
@@ -401,6 +495,69 @@ def test_first_device_frame_loads_default_device_hand_calibration(
     feedback = runtime._springvr_feedback(wall_now=1.0)
     assert feedback.calibration_ready
     assert feedback.command.values[0] == pytest.approx(127.5)
+
+
+def test_auto_device_requires_three_consecutive_pose_frames_before_locking() -> None:
+    receiver = FakeReceiver([_frame(counter=1, device_id=2)])
+    runtime = OfficialRuntime(
+        RuntimeConfig(input="springvr", springvr_launch=False),
+        springvr_receiver=receiver,
+    )
+    runtime._poll_springvr(now=0.0, wall_now=1.0)
+    assert runtime._springvr_active_device_id is None
+    assert runtime.springvr_frame is None
+    assert runtime.springvr_health.snapshot(1.0).valid == 0
+
+    receiver.frames.extend([
+        _frame(counter=2, received_at=1.01, device_id=2),
+        _frame(counter=3, received_at=1.02, device_id=2),
+    ])
+    runtime._poll_springvr(now=0.02, wall_now=1.02)
+    assert runtime._springvr_active_device_id == 2
+    assert runtime.springvr_frame is not None
+    assert runtime.springvr_health.snapshot(1.02).valid == 1
+
+
+def test_auto_device_candidate_change_resets_confirmation_and_locked_stream_rejects_others() -> None:
+    receiver = FakeReceiver([
+        _frame(counter=1, device_id=2),
+        _frame(counter=1, received_at=1.01, device_id=3),
+        _frame(counter=2, received_at=1.02, device_id=3),
+    ])
+    runtime = OfficialRuntime(
+        RuntimeConfig(input="springvr", springvr_launch=False),
+        springvr_receiver=receiver,
+    )
+    runtime._poll_springvr(now=0.02, wall_now=1.02)
+    assert runtime._springvr_active_device_id is None
+    receiver.frames.extend([
+        _frame(counter=3, received_at=1.03, device_id=3),
+        _frame(counter=2, received_at=1.04, device_id=2),
+    ])
+    runtime._poll_springvr(now=0.04, wall_now=1.04)
+    assert runtime._springvr_active_device_id == 3
+    health = runtime.springvr_health.snapshot(1.04)
+    assert health.valid == 1 and health.rejected == 1
+
+
+def test_auto_device_coordinate_candidate_change_also_restarts_three_frame_confirmation() -> None:
+    receiver = FakeReceiver([
+        _frame(counter=1, coordinate_space="local"),
+        _frame(counter=2, received_at=1.01, coordinate_space="world"),
+        _frame(counter=3, received_at=1.02, coordinate_space="world"),
+    ])
+    runtime = OfficialRuntime(
+        RuntimeConfig(input="springvr", springvr_launch=False),
+        springvr_receiver=receiver,
+    )
+    runtime._poll_springvr(now=0.02, wall_now=1.02)
+    assert runtime._springvr_active_device_id is None
+    receiver.frames.append(
+        _frame(counter=4, received_at=1.03, coordinate_space="world")
+    )
+    runtime._poll_springvr(now=0.03, wall_now=1.03)
+    assert runtime._springvr_active_device_id == 2
+    assert runtime._springvr_active_coordinate_space == "world"
 
 
 def test_mismatched_calibration_identity_fails_closed(tmp_path: Path) -> None:
@@ -524,7 +681,10 @@ def test_first_auto_device_frame_rejects_mismatched_default_calibration(
     )
     runtime = OfficialRuntime(
         RuntimeConfig(hand="right", input="springvr"),
-        springvr_receiver=FakeReceiver([frame]),
+        springvr_receiver=FakeReceiver([
+            replace(frame, counter=index, received_at=1.0 + index / 100.0)
+            for index in range(1, 4)
+        ]),
         springvr_launcher=launcher,
     )
     runtime._start_springvr()
@@ -612,7 +772,9 @@ def test_guided_actions_capture_open_fist_side_and_persist_calibration(
 
 def test_guided_calibration_rejects_out_of_order_stage() -> None:
     runtime = OfficialRuntime(
-        RuntimeConfig(input="springvr", springvr_launch=False),
+        RuntimeConfig(
+            input="springvr", springvr_launch=False, springvr_device_id=2
+        ),
         springvr_receiver=FakeReceiver(),
     )
 
@@ -681,10 +843,49 @@ def test_udp_receive_oserror_closes_old_receiver_and_check_rebinds() -> None:
     assert "port failed" not in runtime.springvr_preflight.message
 
 
+def test_check_udp_always_closes_clears_and_rebinds_existing_receiver() -> None:
+    old = FakeReceiver()
+    replacement = FakeReceiver()
+    calls: list[tuple[str, int]] = []
+
+    def factory(host: str, port: int) -> FakeReceiver:
+        calls.append((host, port))
+        return replacement
+
+    runtime = OfficialRuntime(
+        RuntimeConfig(input="springvr", springvr_launch=False, springvr_device_id=2),
+        springvr_receiver=old,
+        springvr_receiver_factory=factory,  # type: ignore[arg-type]
+    )
+    runtime.springvr_preflight = SpringVrPreflight(
+        True, True, "driver=1", True, False, True, "old", "abc"
+    )
+    runtime.springvr_frame = _frame(counter=8)
+    runtime.springvr_health.accept(runtime.springvr_frame)
+    runtime.arbiter.arm(now=0.0)
+
+    runtime._handle_springvr_action(SpringVrAction.CHECK_UDP)
+
+    assert old.closed and runtime.springvr_receiver is replacement
+    assert calls == [("0.0.0.0", 7655)]
+    assert runtime.springvr_preflight.udp_bound
+    assert not runtime.arbiter.armed and runtime.arbiter.hold
+    assert runtime.springvr_frame is None
+    feedback = runtime._springvr_feedback(wall_now=1.0)
+    assert not dict((name, ok) for name, ok, _detail in feedback.integrity_checks)["protocol"]
+    assert "等待有效姿态帧" in runtime.springvr_preflight.message
+
+    replacement.frames.append(_frame(counter=9, received_at=1.01))
+    runtime._poll_springvr(now=0.01, wall_now=1.01)
+    assert dict((name, ok) for name, ok, _detail in runtime._springvr_feedback(wall_now=1.01).integrity_checks)["protocol"]
+
+
 def test_stale_stream_accepts_reset_counter_as_new_session_without_auto_arm() -> None:
     receiver = FakeReceiver([_frame(counter=1000, received_at=1.0)])
     runtime = OfficialRuntime(
-        RuntimeConfig(input="springvr", springvr_launch=False),
+        RuntimeConfig(
+            input="springvr", springvr_launch=False, springvr_device_id=2
+        ),
         springvr_receiver=receiver,
     )
     runtime.arbiter.arm(now=0.0)
@@ -719,6 +920,16 @@ def test_local_source_sequence_controls_after_stale_vendor_counter_restart(
                 received_at=1.01,
                 rotations=_moving_selected_rotations(0.1),
             ),
+            _frame(
+                counter=1000,
+                received_at=1.011,
+                rotations=_moving_selected_rotations(0.1),
+            ),
+            _frame(
+                counter=1001,
+                received_at=1.012,
+                rotations=_moving_selected_rotations(0.1),
+            ),
         ]
     )
     runtime = OfficialRuntime(
@@ -737,7 +948,7 @@ def test_local_source_sequence_controls_after_stale_vendor_counter_restart(
     assert runtime.arbiter.armed
     receiver.frames.append(
         _frame(
-            counter=1000,
+            counter=1002,
             received_at=1.02,
             rotations=_moving_selected_rotations(0.5),
         )
@@ -755,17 +966,27 @@ def test_local_source_sequence_controls_after_stale_vendor_counter_restart(
                 received_at=1.19,
                 rotations=_moving_selected_rotations(0.2),
             ),
+            _frame(
+                counter=2,
+                received_at=1.191,
+                rotations=_moving_selected_rotations(0.2),
+            ),
+            _frame(
+                counter=3,
+                received_at=1.192,
+                rotations=_moving_selected_rotations(0.2),
+            ),
         ]
     )
     runtime._poll_springvr(now=0.21, wall_now=1.19)
-    assert runtime.springvr_health.snapshot(1.19).last_counter == 1
+    assert runtime.springvr_health.snapshot(1.192).last_counter == 3
     assert not runtime.arbiter.armed
 
     runtime._handle_safety_event(SafetyEvent.ARM, now=0.22)
     assert runtime.arbiter.armed
     receiver.frames.append(
         _frame(
-            counter=2,
+            counter=4,
             received_at=1.20,
             rotations=_moving_selected_rotations(0.8),
         )
@@ -790,13 +1011,23 @@ def test_local_source_sequence_controls_across_vendor_uint32_wrap(
             springvr_calibration_path=calibration_path,
         ),
         springvr_receiver=FakeReceiver(
-            [
-                _frame(counter=0xFFFFFFFC, received_at=1.0),
-                _frame(
-                    counter=0xFFFFFFFD,
-                    received_at=1.01,
-                    rotations=_moving_selected_rotations(0.1),
-                ),
+                [
+                    _frame(counter=0xFFFFFFFC, received_at=1.0),
+                    _frame(
+                        counter=0xFFFFFFFD,
+                        received_at=1.01,
+                        rotations=_moving_selected_rotations(0.1),
+                    ),
+                    _frame(
+                        counter=0xFFFFFFFE,
+                        received_at=1.011,
+                        rotations=_moving_selected_rotations(0.1),
+                    ),
+                    _frame(
+                        counter=0xFFFFFFFF,
+                        received_at=1.012,
+                        rotations=_moving_selected_rotations(0.1),
+                    ),
             ]
         ),
         springvr_launcher=FakeLauncher(
@@ -810,7 +1041,7 @@ def test_local_source_sequence_controls_across_vendor_uint32_wrap(
     runtime._handle_safety_event(SafetyEvent.ARM, now=0.01)
     receiver.frames.append(
         _frame(
-            counter=0xFFFFFFFF,
+            counter=0,
             received_at=1.02,
             rotations=_moving_selected_rotations(0.5),
         )
@@ -819,7 +1050,7 @@ def test_local_source_sequence_controls_across_vendor_uint32_wrap(
     before_wrap = runtime.arbiter.tick(0.02).command
     receiver.frames.append(
         _frame(
-            counter=0,
+            counter=1,
             received_at=1.03,
             rotations=_moving_selected_rotations(0.8),
         )
@@ -828,7 +1059,7 @@ def test_local_source_sequence_controls_across_vendor_uint32_wrap(
     runtime._poll_springvr(now=0.03, wall_now=1.03)
 
     after_wrap = runtime.arbiter.tick(0.03).command
-    assert runtime.springvr_health.snapshot(1.03).last_counter == 0
+    assert runtime.springvr_health.snapshot(1.03).last_counter == 1
     assert before_wrap.values[0] == pytest.approx(127.5)
     assert after_wrap.values[0] == pytest.approx(51.0)
 
@@ -851,7 +1082,9 @@ def test_stale_transition_discards_partial_calibration_samples(monkeypatch) -> N
         ]
     )
     runtime = OfficialRuntime(
-        RuntimeConfig(input="springvr", springvr_launch=False),
+        RuntimeConfig(
+            input="springvr", springvr_launch=False, springvr_device_id=2
+        ),
         springvr_receiver=receiver,
     )
     runtime._handle_springvr_action(SpringVrAction.CAPTURE_OPEN)

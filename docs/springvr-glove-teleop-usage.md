@@ -53,13 +53,13 @@ cd D:\yezq\26.7.11_L20_controll
   --springvr-calibration-path "$env:LOCALAPPDATA\L20Control\springvr_calibration\device-2-left.json"
 ```
 
-`--springvr-device-id` 的范围是 1–12。省略时会锁定第一个有效的 `command=0` 数据流；固定 ID 时，其他设备帧会被拒绝。若 Miiglove 已由用户启动，可增加 `--no-springvr-launch`；SpringVR 模式默认执行启动预检，但**始终默认未武装**。`--frames 0` 是不限定仿真帧数，按 `Q` 或关闭窗口退出。
+`--springvr-device-id` 的范围是 1–12。省略时，同一 `(device ID, coordinate space)` 必须连续产生至少 3 个有效 `command=0` 帧才会锁定；孤立残包或候选变化不会被选中，确认前也不会加载校准、计入健康统计或进入控制。固定 ID 时无需等待 3 帧，其他设备帧会被拒绝。若 Miiglove 已由用户启动，可增加 `--no-springvr-launch`；SpringVR 模式默认执行启动预检，但**始终默认 HOLD 且未武装**。`--frames 0` 是不限定仿真帧数，按 `Q` 或关闭窗口退出。
 
 ## 4. 一键启动 Miiglove 并检查 UDP
 
 1. 打开控制站的“数据手套”页签，点击“启动并检查 Miiglove”。一键启动流程会核验 SDK 清单、只读检查 USB/驱动、复用已有 Miiglove 进程或启动可见窗口，并尝试绑定配置的 UDP 端口。
 2. 平台不会操纵 Miiglove 的设置。请用户在 Miiglove 中手动打开 **“设置 → UDP”**，启用广播，把目标端口设为 GUI 的监听端口，并明确选择 `local` 或 `world` 坐标系。
-3. 返回“数据手套”页签。若只需重试端口绑定，点击“重新检查 UDP”。
+3. 返回“数据手套”页签。若只需重试端口绑定，点击“重新检查 UDP”。该操作会安全关闭旧 receiver、清除旧帧和会话确认，再以 Windows 独占端口语义重新绑定；成功后先显示“等待有效姿态帧”，不会用旧数据虚报协议通过。
 4. 等待“原始姿态”出现递增的 `counter`、非零 FPS、合理的 `age`，并确认 `device`、`hand`、`command=0` 和 `coordinate` 与当前配置一致。
 
 “UDP: 通过”只表示平台成功绑定本地端口，不代表已经收到广播；“协议帧”通过、计数器持续递增和 48 行四元数持续更新才证明数据已到达。Miiglove 坐标系一旦选定，校准与后续运行必须保持一致。
@@ -78,6 +78,7 @@ cd D:\yezq\26.7.11_L20_controll
 - 握拳不充分，某一骨节屈曲跨度不足 0.15 rad；
 - 侧摆范围太小、只做了屈伸，或拇指没有完成独立对掌动作；
 - 中途出现 150 ms 数据中断，当前阶段样本被清空；
+- 样本时间必须有限且严格递增，任一间隔不得超过 150 ms；稳定采样的中位间隔不得超过 50 ms（至少 20 Hz），间隔四分位距与中位数之比不得超过 0.75，以拒绝严重抖动同时兼容稳定的 30–120 Hz 数据；
 - 样本的设备 ID 或 `local`/`world` 坐标系发生变化；
 - SDK 指纹缺失、校准文件不可写，或帧不是包含 48 个四元数的有效普通姿态帧。
 
@@ -100,7 +101,7 @@ cd D:\yezq\26.7.11_L20_controll
 ### 7.1 连接与原始姿态
 
 - SDK、USB、Miiglove、UDP 和驱动状态，以及由四个关键 SDK 文件生成的 fingerprint。
-- 48 行四元数表：骨骼索引、官方骨骼名、`x/y/z/w`、模长和健康状态；选中手的掌部及 15 个骨节会高亮。
+- 48 行四元数表：骨骼索引、官方骨骼名、归一化后的 `x/y/z/w`、归一化前的真实输入模长和健康状态；控制计算继续使用归一化四元数，选中手的掌部及 15 个骨节会高亮。
 - `device`：当前设备 ID；`hand`：运行时选择的左右手；`command`：普通姿态必须为 0；`coordinate`：Miiglove 的 `local`/`world` 标志；`counter`：厂商帧计数器。
 - `FPS`：最近 1 秒有效帧数；`age`：最近有效帧年龄；`总帧/有效/拒绝/丢帧/乱序`：累计流统计。丢帧由计数器间隙推算，倒退或重复计数器计入乱序和拒绝。
 
@@ -122,7 +123,7 @@ cd D:\yezq\26.7.11_L20_controll
 | UDP | 本地监听端口绑定成功 | 端口占用、host/port 参数 |
 | 协议帧 | 已收到新鲜、有效的普通姿态帧 | Miiglove“设置 → UDP”、目标端口、帧错误 |
 | 校准 | 当前身份对应的三阶段校准已完成/加载 | 校准顺序、文件、手别、坐标系、fingerprint |
-| 骨节活动 | 选中手掌和 15 个骨节均观察到至少 0.02 rad 的逐帧角变化 | 佩戴、错手、静止骨节或传感器异常 |
+| 骨节活动 | 选中手掌和 15 个骨节相对会话参考姿态均累计移动至少 0.02 rad，并连续 3 个有效帧保持超过阈值 | 佩戴、错手、静止骨节、单帧尖峰或传感器异常 |
 
 “手套完整性”只有 7/7 才是通过。每行四元数“正常”只说明数值和模长有效，不等于该骨节已经通过活动验证。
 
@@ -144,7 +145,14 @@ cd D:\yezq\26.7.11_L20_controll
 $LASTEXITCODE
 ```
 
-`springvr-check` 会核验 SDK、只读检查 USB/驱动、复用或启动 Miiglove，并短暂尝试绑定 UDP；它不会等待姿态帧。所有必要项通过时退出码为 0，否则为 1。输出包含 `sdk_ok`、`usb_ok`、`miiglove_running`、`launched`、`udp_bound`、驱动、SDK fingerprint、消息及 `hardware_output=false`。
+`springvr-check` 默认只核验 SDK、只读检查 USB/驱动和 Miiglove 进程，并短暂尝试独占绑定 UDP；**不会启动 Miiglove**，也不会等待姿态帧。只有显式增加 `--launch` 时才调用启动路径，而且 SDK、USB 与进程查询任一失败都不会创建进程：
+
+```powershell
+.\.venv\Scripts\python.exe -m l20_official springvr-check `
+  --sdk-root 'D:\yezq\Spring_SDK' --host 0.0.0.0 --port 7655 --launch
+```
+
+所有必要项通过时退出码为 0，否则为 1。输出包含 `sdk_ok`、`usb_ok`、`miiglove_running`、`launched`、`udp_bound`、驱动、SDK fingerprint、消息及 `hardware_output=false`。
 
 ### 8.2 有限帧监听
 

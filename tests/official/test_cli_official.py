@@ -114,8 +114,11 @@ def test_springvr_check_prints_preflight_and_hardware_boundary(monkeypatch, caps
         def __init__(self, sdk_root=None):
             assert sdk_root == Path("sdk")
 
-        def check_and_launch(self):
+        def check(self):
             return expected
+
+        def check_and_launch(self):
+            raise AssertionError("default springvr-check must not launch")
 
     class Receiver:
         def __init__(self, host, port):
@@ -162,7 +165,7 @@ def test_springvr_check_returns_nonzero_when_required_preflight_fails(
         def __init__(self, _sdk_root=None):
             pass
 
-        def check_and_launch(self):
+        def check(self):
             return preflight
 
     class Receiver:
@@ -190,7 +193,7 @@ def test_springvr_check_reports_udp_bind_failure_without_real_socket(
         def __init__(self, _sdk_root=None):
             pass
 
-        def check_and_launch(self):
+        def check(self):
             return expected
 
     class Receiver:
@@ -205,6 +208,38 @@ def test_springvr_check_reports_udp_bind_failure_without_real_socket(
     assert "udp_bound=false" in output
     assert "address in use" in output
     assert "hardware_output=false" in output
+
+
+def test_springvr_check_launch_flag_is_the_only_cli_launch_path(monkeypatch, capsys) -> None:
+    calls: list[str] = []
+    expected = SpringVrPreflight(
+        True, True, "driver=1", False, True, False, "launched", "ABC"
+    )
+
+    class Launcher:
+        def __init__(self, _sdk_root=None):
+            pass
+
+        def check(self):
+            raise AssertionError("--launch must use check_and_launch")
+
+        def check_and_launch(self):
+            calls.append("launch")
+            return expected
+
+    class Receiver:
+        def __init__(self, _host, _port):
+            pass
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(cli, "MiigloveLauncher", Launcher)
+    monkeypatch.setattr(cli, "SpringVrUdpReceiver", Receiver)
+
+    assert main(["springvr-check", "--launch"]) == 0
+    assert calls == ["launch"]
+    assert "launched=true" in capsys.readouterr().out
 
 
 def test_springvr_listen_parses_one_injected_packet(monkeypatch, capsys) -> None:

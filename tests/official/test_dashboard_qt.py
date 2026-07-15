@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 import os
 from queue import Queue
 
@@ -159,7 +160,13 @@ def test_springvr_feedback_updates_all_metrics_quaternions_and_integrity() -> No
         queues(), DashboardState.initial("right", input_mode="springvr")
     )
 
-    window.update_springvr(springvr_feedback())
+    feedback = springvr_feedback()
+    assert feedback.frame is not None
+    feedback = replace(
+        feedback,
+        frame=replace(feedback.frame, raw_rotation_norms=(1.2,) * 48),
+    )
+    window.update_springvr(feedback)
 
     assert all(
         term in window.springvr_connection_status.text()
@@ -185,7 +192,7 @@ def test_springvr_feedback_updates_all_metrics_quaternions_and_integrity() -> No
     assert "19.0" in window.springvr_raw20_status.text()
     assert "15.0000" in window.springvr_target_q16_status.text()
     assert "15.2500" in window.springvr_actual_q16_status.text()
-    assert window.springvr_table.item(13, 6).text() == "1.0000"
+    assert window.springvr_table.item(13, 6).text() == "1.2000"
     assert "正常" in window.springvr_table.item(13, 7).text()
     assert "7/7" in window.springvr_integrity_status.text()
     assert "SDK 文件" in window.springvr_integrity_details.text()
@@ -260,9 +267,11 @@ def test_springvr_arm_requires_all_integrity_checks_and_other_modes_do_not_regre
         springvr_feedback(checks=tuple(failed_checks))
     )
     assert not springvr_window.arm_button.isEnabled()
+    assert not springvr_window.camera_arm_button.isEnabled()
 
     manual_window = ControlStationWindow(queues(), DashboardState.initial("right"))
     assert manual_window.arm_button.isEnabled()
+    assert manual_window.camera_arm_button.isEnabled()
     springvr_window.close()
     manual_window.close()
     application.processEvents()
@@ -284,6 +293,7 @@ def test_springvr_arm_requires_calibration_complete_motion_and_fresh_data() -> N
 
     window.update_springvr(springvr_feedback())
     assert window.arm_button.isEnabled()
+    assert window.camera_arm_button.isEnabled()
     window.close()
     application.processEvents()
 

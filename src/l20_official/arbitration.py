@@ -6,7 +6,9 @@ from .frames import ControlDecision, ControlMode, SafetyEvent, SourceFrame
 from .protocol import OfficialCommand20
 
 
-WATCHDOG_MODES = frozenset({ControlMode.GLOVE, ControlMode.CAMERA, ControlMode.ROS2})
+WATCHDOG_MODES = frozenset(
+    {ControlMode.GLOVE, ControlMode.CAMERA, ControlMode.ROS2, ControlMode.SPRINGVR}
+)
 
 
 class CommandSmoother:
@@ -54,7 +56,7 @@ class ControlArbiter:
     def select_mode(self, mode: ControlMode, *, now: float) -> None:
         self.mode = ControlMode(mode)
         self.armed = False
-        self.hold = False
+        self.hold = self.mode is ControlMode.SPRINGVR
         self.last_frame_at = now
         self.pending = True
 

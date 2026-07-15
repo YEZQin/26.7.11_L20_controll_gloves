@@ -1,16 +1,34 @@
 from __future__ import annotations
 
 import socket
+import sys
 import time
 
 from .springvr_protocol import SpringVrFrame, decode_springvr_datagram
 
 
+def configure_udp_exclusivity(sock: object, *, windows: bool | None = None) -> None:
+    """Make the Windows listener exclusive; never enable UDP address reuse."""
+    selected = sys.platform == "win32" if windows is None else windows
+    if selected:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)  # type: ignore[attr-defined]
+
+
 class SpringVrUdpReceiver:
-    def __init__(self, host: str = "0.0.0.0", port: int = 7655) -> None:
-        self.socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        self.socket.bind((host, port))
+    def __init__(
+        self,
+        host: str = "0.0.0.0",
+        port: int = 7655,
+        *,
+        socket_factory=socket.socket,
+    ) -> None:
+        self.socket = socket_factory(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            configure_udp_exclusivity(self.socket)
+            self.socket.bind((host, port))
+        except Exception:
+            self.socket.close()
+            raise
 
     @property
     def address(self) -> tuple[str, int]:

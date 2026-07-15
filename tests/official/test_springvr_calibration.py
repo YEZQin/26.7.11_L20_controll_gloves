@@ -151,6 +151,33 @@ def test_session_rejects_too_few_and_unstable_open_frames(presets: dict[str, lis
         session.capture(CalibrationStage.OPEN, unstable)
 
 
+@pytest.mark.parametrize(
+    ("times", "match"),
+    [
+        ([index / 90.0 for index in range(29)] + [float("nan")], "finite"),
+        ([index / 90.0 for index in range(29)] + [28 / 90.0], "strictly increasing"),
+        ([index / 90.0 for index in range(29)] + [1.0], "150 ms"),
+        ([sum((0.005 if i % 2 == 0 else 0.050) for i in range(index)) for index in range(30)], "jitter"),
+    ],
+)
+def test_capture_rejects_bad_calibration_timing(
+    presets: dict[str, list[float]], times: list[float], match: str
+) -> None:
+    session = SpringVrCalibrationSession("right", presets)
+    frames = [replace(frame, received_at=times[index]) for index, frame in enumerate(_open_frames())]
+    with pytest.raises(ValueError, match=match):
+        session.capture(CalibrationStage.OPEN, frames)
+
+
+@pytest.mark.parametrize("fps", [30.0, 90.0, 120.0])
+def test_capture_accepts_reasonable_stable_frame_rates(
+    presets: dict[str, list[float]], fps: float
+) -> None:
+    session = SpringVrCalibrationSession("right", presets)
+    frames = [replace(frame, received_at=index / fps) for index, frame in enumerate(_open_frames())]
+    session.capture(CalibrationStage.OPEN, frames)
+
+
 def test_stability_accepts_005_rad_boundary_and_rejects_0051(presets: dict[str, list[float]]) -> None:
     session = SpringVrCalibrationSession("right", presets)
     at_boundary = [
@@ -164,6 +191,9 @@ def test_stability_accepts_005_rad_boundary_and_rejects_0051(presets: dict[str, 
         for index in range(30)
     ]
     with pytest.raises(ValueError, match="open.*bone 18.*unstable"):
+        session.capture(CalibrationStage.OPEN, outside_boundary)
+
+    with pytest.raises(ValueError, match="right_thumb_proximal"):
         session.capture(CalibrationStage.OPEN, outside_boundary)
 
 

@@ -36,6 +36,9 @@ from .springvr_retargeting import SpringVrRetargeter
 from .tactile import ContactSample, SimulatedTactileSource, TactileFrame, TactileReplay
 
 
+SPRINGVR_AUTO_DEVICE_CONFIRMATION_FRAMES = 3
+
+
 @dataclass(frozen=True, slots=True)
 class RuntimeConfig:
     hand: str = "right"
@@ -211,6 +214,10 @@ class OfficialRuntime:
         self._springvr_calibration_samples: list[SpringVrFrame] = []
         self._springvr_captured_stages: set[CalibrationStage] = set()
         self._springvr_active_device_id = config.springvr_device_id
+        self._springvr_active_coordinate_space: str | None = None
+        self._springvr_device_candidate: tuple[int, str] | None = None
+        self._springvr_device_candidate_count = 0
+        self._springvr_device_candidate_counter: int | None = None
         self._springvr_was_stale = False
         self._springvr_last_wall_now = 0.0
         self._springvr_source_sequence = 0
@@ -349,7 +356,30 @@ class OfficialRuntime:
             if self._bind_springvr_receiver():
                 self._load_springvr_calibration()
         elif selected is SpringVrAction.CHECK_UDP:
-            self._bind_springvr_receiver()
+            self._handle_safety_event(SafetyEvent.DISARM, now=now)
+            if self.springvr_receiver is not None:
+                try:
+                    self.springvr_receiver.close()
+                finally:
+                    self.springvr_receiver = None
+            self.springvr_frame = None
+            self.springvr_command = self.safe_command
+            self.springvr_health.reset_session()
+            self._springvr_calibration_samples = []
+            self._springvr_active_device_id = self.config.springvr_device_id
+            self._springvr_active_coordinate_space = None
+            self._springvr_device_candidate = None
+            self._springvr_device_candidate_count = 0
+            self._springvr_device_candidate_counter = None
+            self.springvr_preflight = replace(
+                self.springvr_preflight,
+                udp_bound=False,
+                message="正在重新绑定 UDP",
+            )
+            if self._bind_springvr_receiver():
+                self.springvr_preflight = self._with_preflight_message(
+                    self.springvr_preflight, "等待有效姿态帧"
+                )
         elif selected is SpringVrAction.CAPTURE_OPEN:
             self._handle_safety_event(SafetyEvent.DISARM, now=now)
             self.springvr_calibration = None
@@ -598,17 +628,50 @@ class OfficialRuntime:
                     )
                     continue
                 expected_device = self._springvr_active_device_id
-                if expected_device is not None and frame.device_id != expected_device:
-                    self.springvr_health.reject(
-                        f"SpringVR device {frame.device_id} does not match {expected_device}"
+                if expected_device is None:
+                    candidate = (frame.device_id, frame.coordinate_space)
+                    previous_counter = self._springvr_device_candidate_counter
+                    counter_delta = (
+                        0
+                        if previous_counter is None
+                        else (frame.counter - previous_counter) & 0xFFFFFFFF
                     )
-                    continue
-                if self._springvr_active_device_id is None:
+                    counter_advances = previous_counter is None or (
+                        1 <= counter_delta <= 0x7FFFFFFF
+                    )
+                    if candidate != self._springvr_device_candidate or not counter_advances:
+                        self._springvr_device_candidate = candidate
+                        self._springvr_device_candidate_count = 1
+                    else:
+                        self._springvr_device_candidate_count += 1
+                    self._springvr_device_candidate_counter = frame.counter
+                    if (
+                        self._springvr_device_candidate_count
+                        < SPRINGVR_AUTO_DEVICE_CONFIRMATION_FRAMES
+                    ):
+                        continue
                     self._springvr_active_device_id = frame.device_id
+                    self._springvr_active_coordinate_space = frame.coordinate_space
+                    self._springvr_device_candidate = None
+                    self._springvr_device_candidate_count = 0
+                    self._springvr_device_candidate_counter = None
                     calibration_error = self._load_springvr_calibration(frame=frame)
                     if calibration_error:
                         self.springvr_health.reject(calibration_error)
                         continue
+                    expected_device = frame.device_id
+                if frame.device_id != expected_device:
+                    self.springvr_health.reject(
+                        f"SpringVR device {frame.device_id} does not match {expected_device}"
+                    )
+                    continue
+                if self._springvr_active_coordinate_space is None:
+                    self._springvr_active_coordinate_space = frame.coordinate_space
+                elif frame.coordinate_space != self._springvr_active_coordinate_space:
+                    self.springvr_health.reject(
+                        "SpringVR coordinate space does not match the locked stream"
+                    )
+                    continue
                 if self.springvr_calibration is not None:
                     calibration_error = self._calibration_identity_error(
                         self.springvr_calibration, frame

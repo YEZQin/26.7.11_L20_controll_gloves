@@ -7,6 +7,9 @@ import math
 from .springvr_protocol import SpringVrFrame, hand_bone_indices
 
 
+MOTION_CONFIRMATION_FRAMES = 3
+
+
 @dataclass(frozen=True, slots=True)
 class SpringVrHealthSnapshot:
     fps: float
@@ -44,9 +47,11 @@ class SpringVrIntegrityMonitor:
         self._motion_threshold = motion_threshold
         self._receive_times: deque[float] = deque()
         self._motion_ranges = [0.0] * 48
-        self._previous_rotations: tuple[
+        self._reference_rotations: tuple[
             tuple[float, float, float, float], ...
         ] | None = None
+        self._motion_streaks = [0] * 48
+        self._motion_confirmed = [False] * 48
         self._last_received_at: float | None = None
         self._last_counter: int | None = None
         self._total = 0
@@ -67,14 +72,21 @@ class SpringVrIntegrityMonitor:
                 return False
             self._dropped += delta - 1
 
-        if self._previous_rotations is not None:
-            for index, (previous, current) in enumerate(
-                zip(self._previous_rotations, frame.rotations)
+        if self._reference_rotations is None:
+            self._reference_rotations = frame.rotations
+        else:
+            for index, (reference, current) in enumerate(
+                zip(self._reference_rotations, frame.rotations)
             ):
-                motion = _angular_distance(previous, current)
+                motion = _angular_distance(reference, current)
                 self._motion_ranges[index] = max(self._motion_ranges[index], motion)
+                if motion >= self._motion_threshold:
+                    self._motion_streaks[index] += 1
+                    if self._motion_streaks[index] >= MOTION_CONFIRMATION_FRAMES:
+                        self._motion_confirmed[index] = True
+                else:
+                    self._motion_streaks[index] = 0
 
-        self._previous_rotations = frame.rotations
         self._last_received_at = frame.received_at
         self._last_counter = frame.counter
         self._receive_times.append(frame.received_at)
@@ -91,12 +103,14 @@ class SpringVrIntegrityMonitor:
     def reset_session(self) -> None:
         """Forget stream-local continuity after a confirmed stale boundary.
 
-        Lifetime totals remain available for diagnostics, while FPS, counter and
-        motion completeness start from the new Miiglove stream session.
+        Lifetime totals and observed motion ranges remain available for diagnostics,
+        while FPS, counter, reference pose and motion confirmation start from the
+        new Miiglove stream session.
         """
         self._receive_times.clear()
-        self._motion_ranges = [0.0] * 48
-        self._previous_rotations = None
+        self._reference_rotations = None
+        self._motion_streaks = [0] * 48
+        self._motion_confirmed = [False] * 48
         self._last_received_at = None
         self._last_counter = None
         self._last_error = ""
@@ -115,7 +129,7 @@ class SpringVrIntegrityMonitor:
             frame_age, self._stale_after, rel_tol=1e-12, abs_tol=1e-12
         )
         complete = all(
-            self._motion_ranges[index] >= self._motion_threshold
+            self._motion_confirmed[index]
             for index in self._selected_bones
         )
         return SpringVrHealthSnapshot(

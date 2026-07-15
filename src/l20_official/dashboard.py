@@ -254,6 +254,9 @@ class ControlStationWindow(QtWidgets.QMainWindow):
             "background:#8b1a1a;color:white;font-weight:bold;padding:8px"
         )
         self.camera_arm_button = QtWidgets.QPushButton("武装摄像头遥操")
+        self.camera_arm_button.setEnabled(
+            self.reducer.state.input_mode != "springvr"
+        )
         self.camera_arm_button.clicked.connect(
             lambda _checked=False: self.queues.events.put(SafetyEvent.ARM)
         )
@@ -483,7 +486,11 @@ class ControlStationWindow(QtWidgets.QMainWindow):
                 status = "等待数据" if quaternion is None else "四元数异常"
             else:
                 values = tuple(f"{value:.6f}" for value in quaternion)
-                norm = math.sqrt(sum(value * value for value in quaternion))
+                norm = (
+                    frame.raw_rotation_norms[row]
+                    if row < len(frame.raw_rotation_norms)
+                    else math.sqrt(sum(value * value for value in quaternion))
+                )
                 norm_text = f"{norm:.4f}"
                 status = "正常" if 0.5 <= norm <= 1.5 else "四元数异常"
                 if row in selected_bones:
@@ -553,7 +560,7 @@ class ControlStationWindow(QtWidgets.QMainWindow):
         )
         required_checks = set(check_names)
         actual_checks = {name for name, _ok, _detail in checks}
-        self.arm_button.setEnabled(
+        springvr_arm_enabled = (
             self.reducer.state.input_mode != "springvr"
             or (
                 feedback.calibration_ready
@@ -563,6 +570,8 @@ class ControlStationWindow(QtWidgets.QMainWindow):
                 and all_passed
             )
         )
+        self.arm_button.setEnabled(springvr_arm_enabled)
+        self.camera_arm_button.setEnabled(springvr_arm_enabled)
 
     def _refresh_springvr_control_status(self) -> None:
         self.springvr_control_status.setText(

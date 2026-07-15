@@ -71,6 +71,7 @@ class SpringVrFrame:
     blendshapes: tuple[float, ...]
     rotations: tuple[Quaternion, ...]
     counter: int
+    raw_rotation_norms: tuple[float, ...] = ()
 
 
 def _quaternion(values: tuple[float, ...], index: int) -> Quaternion:
@@ -103,6 +104,9 @@ def decode_springvr_datagram(payload: bytes, *, received_at: float) -> SpringVrF
     device_id = payload[4]
     if not 1 <= device_id <= 12:
         raise ValueError("SpringVR device id must be 1..12")
+    coordinate_flag = payload[8]
+    if coordinate_flag not in (0, 1):
+        raise ValueError("SpringVR coordinate-space flag must be 0 or 1")
     position_values = struct.unpack_from("<24f", payload, 12)
     blendshapes = tuple(float(v) for v in struct.unpack_from("<53f", payload, 108))
     rotation_values = struct.unpack_from("<192f", payload, ROTATION_OFFSET)
@@ -112,15 +116,20 @@ def decode_springvr_datagram(payload: bytes, *, received_at: float) -> SpringVrF
         tuple(float(v) for v in position_values[i : i + 3])
         for i in range(0, 24, 3)
     )
+    raw_rotation_norms = tuple(
+        math.sqrt(sum(value * value for value in rotation_values[i * 4 : i * 4 + 4]))
+        for i in range(48)
+    )
     rotations = tuple(_quaternion(rotation_values, i) for i in range(48))
     return SpringVrFrame(
         float(received_at),
         device_id,
         payload[5],
         payload[6],
-        "local" if payload[8] == 1 else "world",
+        "local" if coordinate_flag == 1 else "world",
         positions,
         blendshapes,
         rotations,
         struct.unpack_from("<I", payload, 1088)[0],
+        raw_rotation_norms,
     )
