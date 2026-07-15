@@ -2,10 +2,14 @@ from __future__ import annotations
 
 from pathlib import Path
 import importlib
+import socket
 
 import pytest
 
+import l20_official.cli as cli
 from l20_official.cli import main, parser
+from l20_official.springvr_frames import SpringVrPreflight
+from l20_official.springvr_protocol import SpringVrFrame
 
 
 def test_gui_defaults_to_manual_and_simulated_tactile() -> None:
@@ -38,3 +42,138 @@ def test_headless_glove_replay_smoke(capsys) -> None:
 def test_main_module_is_safe_for_multiprocessing_spawn() -> None:
     module = importlib.import_module("l20_official.__main__")
     assert module.main is main
+
+
+def test_gui_springvr_options_are_forwarded_and_can_disable_launch(monkeypatch, tmp_path: Path) -> None:
+    captured = []
+
+    def run_runtime(config, frames):
+        captured.append((config, frames))
+        return 0
+
+    monkeypatch.setattr(cli, "_run_runtime", run_runtime)
+    calibration = tmp_path / "device-2-right.json"
+    assert main(
+        [
+            "gui",
+            "--input",
+            "springvr",
+            "--springvr-sdk-root",
+            str(tmp_path),
+            "--springvr-host",
+            "127.0.0.1",
+            "--springvr-port",
+            "7654",
+            "--springvr-device-id",
+            "2",
+            "--springvr-calibration-path",
+            str(calibration),
+            "--no-springvr-launch",
+            "--no-viewer",
+            "--no-dashboard",
+            "--no-real-time",
+        ]
+    ) == 0
+    config, frames = captured[0]
+    assert frames == 0
+    assert config.input == "springvr"
+    assert config.springvr_sdk_root == tmp_path
+    assert (config.springvr_host, config.springvr_port) == ("127.0.0.1", 7654)
+    assert config.springvr_device_id == 2
+    assert config.springvr_calibration_path == calibration
+    assert not config.springvr_launch
+
+
+def test_gui_springvr_launch_defaults_true_only_for_springvr_mode(monkeypatch) -> None:
+    captured = []
+    monkeypatch.setattr(cli, "_run_runtime", lambda config, _frames: captured.append(config) or 0)
+
+    assert main(["gui", "--input", "manual", "--frames", "1"]) == 0
+    assert main(["gui", "--input", "springvr", "--frames", "1"]) == 0
+
+    assert not captured[0].springvr_launch
+    assert captured[1].springvr_launch
+
+
+def test_springvr_check_prints_preflight_and_hardware_boundary(monkeypatch, capsys) -> None:
+    expected = SpringVrPreflight(
+        True, False, "driver=unknown", True, False, False, "enable UDP", "ABC"
+    )
+
+    class Launcher:
+        def __init__(self, sdk_root=None):
+            assert sdk_root == Path("sdk")
+
+        def check_and_launch(self):
+            return expected
+
+    monkeypatch.setattr(cli, "MiigloveLauncher", Launcher)
+
+    assert main(["springvr-check", "--sdk-root", "sdk"]) == 0
+    output = capsys.readouterr().out
+    assert "sdk_ok=true" in output
+    assert "usb_ok=false" in output
+    assert "miiglove_running=true" in output
+    assert "udp_bound=false" in output
+    assert "hardware_output=false" in output
+
+
+def test_springvr_listen_parses_one_injected_packet(monkeypatch, capsys) -> None:
+    frame = SpringVrFrame(
+        1.0,
+        2,
+        1,
+        0,
+        "local",
+        ((0.0, 0.0, 0.0),) * 8,
+        (0.0,) * 53,
+        ((0.0, 0.0, 0.0, 1.0),) * 48,
+        7,
+    )
+
+    class Receiver:
+        def __init__(self, host, port):
+            assert (host, port) == ("0.0.0.0", 7655)
+            self.address = (host, port)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+        def receive_once(self, *, timeout=None):
+            assert timeout == 0.25
+            return frame
+
+    monkeypatch.setattr(cli, "SpringVrUdpReceiver", Receiver)
+
+    assert main(["springvr-listen", "--count", "1", "--timeout", "0.25"]) == 0
+    output = capsys.readouterr().out
+    assert "device=2" in output
+    assert "counter=7" in output
+    assert "fps=1.0" in output
+    assert "coordinate_space=local" in output
+    assert "hardware_output=false" in output
+
+
+def test_springvr_listen_returns_nonzero_on_timeout(monkeypatch, capsys) -> None:
+    class Receiver:
+        address = ("0.0.0.0", 7655)
+
+        def __init__(self, *_args):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+        def receive_once(self, *, timeout=None):
+            raise socket.timeout
+
+    monkeypatch.setattr(cli, "SpringVrUdpReceiver", Receiver)
+
+    assert main(["springvr-listen", "--count", "1", "--timeout", "0.01"]) == 1
+    assert "timeout" in capsys.readouterr().err.lower()

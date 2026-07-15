@@ -17,6 +17,7 @@ class ControlMode(str, Enum):
     GLOVE = "glove"
     CAMERA = "camera"
     ROS2 = "ros2"
+    SPRINGVR = "springvr"
 
 
 class SafetyEvent(str, Enum):
@@ -67,3 +68,4 @@ class RuntimeSnapshot:
     hold: bool = False
     estopped: bool = False
     input_mode: str = "manual"
+    springvr: Any | None = None

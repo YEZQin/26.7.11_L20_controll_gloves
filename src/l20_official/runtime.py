@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+import json
 import multiprocessing
+import os
 from queue import Empty, Full
 import socket
 import time
@@ -20,6 +22,17 @@ from .dashboard_model import DashboardState
 from .frames import ControlMode, RuntimeSnapshot, SafetyEvent, SourceFrame
 from .glove import GloveReplay, GloveRetargeter, UdpGloveReceiver
 from .protocol import OfficialCommand20, OfficialL20Mapper
+from .springvr_calibration import (
+    CalibrationStage,
+    SpringVrCalibration,
+    SpringVrCalibrationSession,
+)
+from .springvr_frames import SpringVrAction, SpringVrFeedback, SpringVrPreflight
+from .springvr_health import SpringVrIntegrityMonitor
+from .springvr_launcher import MiigloveLauncher
+from .springvr_protocol import SpringVrFrame
+from .springvr_receiver import SpringVrUdpReceiver
+from .springvr_retargeting import SpringVrRetargeter
 from .tactile import ContactSample, SimulatedTactileSource, TactileFrame, TactileReplay
 
 
@@ -40,12 +53,18 @@ class RuntimeConfig:
     camera_width: int = 1280
     camera_height: int = 720
     camera_auto_arm: bool = False
+    springvr_sdk_root: Path | None = None
+    springvr_host: str = "0.0.0.0"
+    springvr_port: int = 7655
+    springvr_device_id: int | None = None
+    springvr_launch: bool = True
+    springvr_calibration_path: Path | None = None
 
     def __post_init__(self) -> None:
         if self.hand not in {"left", "right"}:
             raise ValueError("hand must be left or right")
-        if self.input not in {"manual", "glove", "replay", "camera", "ros2"}:
-            raise ValueError("input must be manual, glove, replay, camera or ros2")
+        if self.input not in {"manual", "glove", "replay", "camera", "ros2", "springvr"}:
+            raise ValueError("input must be manual, glove, replay, camera, ros2 or springvr")
         if self.tactile not in {"simulated", "replay", "ros2"}:
             raise ValueError("tactile must be simulated, replay or ros2")
         if not 0 <= self.glove_port <= 65535:
@@ -56,6 +75,19 @@ class RuntimeConfig:
             raise ValueError("replay tactile requires tactile_replay_path")
         if self.camera_width < 1 or self.camera_height < 1:
             raise ValueError("camera dimensions must be positive")
+        if not self.springvr_host:
+            raise ValueError("springvr_host must not be empty")
+        if not 0 <= self.springvr_port <= 65535:
+            raise ValueError("springvr_port must be 0..65535")
+        if (
+            self.springvr_device_id is not None
+            and (
+                isinstance(self.springvr_device_id, bool)
+                or not isinstance(self.springvr_device_id, int)
+                or not 1 <= self.springvr_device_id <= 12
+            )
+        ):
+            raise ValueError("springvr_device_id must be an integer in 1..12 or None")
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,6 +148,9 @@ class OfficialRuntime:
         dashboard_target: Callable[[RuntimeQueues, DashboardState], int] = _default_dashboard_target,
         backend: MujocoBackend | None = None,
         camera_target: Callable[[CameraWorkerConfig, Any, Any], None] = run_camera_worker,
+        springvr_receiver: SpringVrUdpReceiver | None = None,
+        springvr_launcher: MiigloveLauncher | None = None,
+        springvr_receiver_factory: Callable[[str, int], SpringVrUdpReceiver] = SpringVrUdpReceiver,
     ) -> None:
         self.config = config
         self.dashboard_target = dashboard_target
@@ -134,6 +169,7 @@ class OfficialRuntime:
             "replay": ControlMode.CSV,
             "camera": ControlMode.CAMERA,
             "ros2": ControlMode.ROS2,
+            "springvr": ControlMode.SPRINGVR,
         }[config.input]
         self.arbiter.select_mode(mode, now=0.0)
         if mode in {ControlMode.GLOVE, ControlMode.ROS2}:
@@ -158,6 +194,220 @@ class OfficialRuntime:
         self.replay = iter(GloveReplay(config.replay_path)) if config.replay_path else None
         self.tactile_replay = iter(TactileReplay(config.tactile_replay_path)) if config.tactile_replay_path else None
         self.last_tactile: TactileFrame | None = None
+        self.springvr_receiver = springvr_receiver
+        self._springvr_receiver_factory = springvr_receiver_factory
+        self.springvr_launcher = springvr_launcher
+        self.springvr_health = SpringVrIntegrityMonitor(config.hand)
+        self.springvr_preflight = SpringVrPreflight(
+            False, False, "", False, False, False,
+            "SpringVR preflight has not run", "",
+        )
+        self.springvr_frame: SpringVrFrame | None = None
+        self.springvr_command = self.safe_command
+        self.springvr_calibration: SpringVrCalibration | None = None
+        self.springvr_retargeter: SpringVrRetargeter | None = None
+        self.springvr_calibration_stage: CalibrationStage | None = None
+        self.springvr_calibration_session: SpringVrCalibrationSession | None = None
+        self._springvr_calibration_samples: list[SpringVrFrame] = []
+        self._springvr_captured_stages: set[CalibrationStage] = set()
+        self._springvr_active_device_id = config.springvr_device_id
+        self._springvr_was_stale = False
+        self._springvr_last_wall_now = 0.0
+        self._springvr_actual_q16: tuple[float, ...] = ()
+
+    @staticmethod
+    def _with_preflight_message(preflight: SpringVrPreflight, message: str) -> SpringVrPreflight:
+        combined = "; ".join(part for part in (preflight.message, message) if part)
+        return replace(preflight, message=combined)
+
+    def _start_springvr(self) -> None:
+        if self.config.input != "springvr":
+            return
+        if self.config.springvr_launch:
+            launcher = self.springvr_launcher or MiigloveLauncher(self.config.springvr_sdk_root)
+            self.springvr_launcher = launcher
+            self.springvr_preflight = launcher.check_and_launch()
+        if self._bind_springvr_receiver():
+            self._load_springvr_calibration()
+
+    def _bind_springvr_receiver(self) -> bool:
+        if self.springvr_receiver is None:
+            try:
+                self.springvr_receiver = self._springvr_receiver_factory(
+                    self.config.springvr_host, self.config.springvr_port
+                )
+            except OSError as exc:
+                self.springvr_preflight = self._with_preflight_message(
+                    replace(self.springvr_preflight, udp_bound=False),
+                    f"cannot bind SpringVR UDP: {exc}",
+                )
+                return False
+        self.springvr_preflight = replace(self.springvr_preflight, udp_bound=True)
+        return True
+
+    def _default_springvr_calibration_path(self, device_id: int) -> Path:
+        local = os.environ.get("LOCALAPPDATA")
+        root = Path(local) if local else Path.home() / "AppData" / "Local"
+        return root / "L20Control" / "springvr_calibration" / (
+            f"device-{device_id}-{self.config.hand}.json"
+        )
+
+    def _selected_springvr_calibration_path(self) -> Path | None:
+        if self.config.springvr_calibration_path is not None:
+            return self.config.springvr_calibration_path
+        if self._springvr_active_device_id is None:
+            return None
+        return self._default_springvr_calibration_path(self._springvr_active_device_id)
+
+    def _load_springvr_calibration(self) -> None:
+        path = self._selected_springvr_calibration_path()
+        if path is None or not path.is_file():
+            if self.config.springvr_calibration_path is not None:
+                self.springvr_preflight = self._with_preflight_message(
+                    self.springvr_preflight,
+                    f"SpringVR calibration file is missing: {path}",
+                )
+            return
+        try:
+            calibration = SpringVrCalibration.load(path)
+        except (OSError, ValueError) as exc:
+            self.springvr_preflight = self._with_preflight_message(
+                self.springvr_preflight, f"cannot load SpringVR calibration: {exc}"
+            )
+            return
+        error = ""
+        if calibration.hand != self.config.hand:
+            error = "SpringVR calibration hand does not match runtime"
+        elif (
+            self.config.springvr_device_id is not None
+            and calibration.device_id != self.config.springvr_device_id
+        ):
+            error = "SpringVR calibration device does not match runtime"
+        elif (
+            self.springvr_preflight.sdk_fingerprint
+            and calibration.sdk_fingerprint != self.springvr_preflight.sdk_fingerprint
+        ):
+            error = "SpringVR calibration SDK fingerprint does not match verified SDK"
+        if error:
+            self.springvr_preflight = self._with_preflight_message(
+                self.springvr_preflight, error
+            )
+            return
+        self._springvr_active_device_id = calibration.device_id
+        self.springvr_calibration = calibration
+        self.springvr_retargeter = SpringVrRetargeter(calibration)
+
+    @staticmethod
+    def _springvr_presets() -> dict[str, list[float]]:
+        path = Path(__file__).resolve().parents[2] / "data" / "official_presets.json"
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            presets = payload["presets"]
+        except (OSError, UnicodeError, json.JSONDecodeError, KeyError, TypeError) as exc:
+            raise ValueError(f"cannot load official SpringVR calibration presets: {exc}") from exc
+        if not isinstance(presets, dict):
+            raise ValueError("official SpringVR calibration presets must be an object")
+        return presets
+
+    def _handle_springvr_action(self, action: SpringVrAction, *, now: float = 0.0) -> None:
+        selected = SpringVrAction(action)
+        if selected is SpringVrAction.LAUNCH_CHECK:
+            launcher = self.springvr_launcher or MiigloveLauncher(self.config.springvr_sdk_root)
+            self.springvr_launcher = launcher
+            udp_bound = self.springvr_preflight.udp_bound
+            self.springvr_preflight = replace(
+                launcher.check_and_launch(), udp_bound=udp_bound
+            )
+            if self._bind_springvr_receiver():
+                self._load_springvr_calibration()
+        elif selected is SpringVrAction.CHECK_UDP:
+            self._bind_springvr_receiver()
+        elif selected is SpringVrAction.CAPTURE_OPEN:
+            self._handle_safety_event(SafetyEvent.DISARM, now=now)
+            self.springvr_calibration = None
+            self.springvr_retargeter = None
+            self._springvr_captured_stages.clear()
+            try:
+                self.springvr_calibration_session = SpringVrCalibrationSession(
+                    self.config.hand, self._springvr_presets()
+                )
+            except ValueError as exc:
+                self.springvr_preflight = self._with_preflight_message(
+                    self.springvr_preflight, str(exc)
+                )
+                return
+            self.springvr_calibration_stage = CalibrationStage.OPEN
+            self._springvr_calibration_samples = []
+        elif selected is SpringVrAction.CAPTURE_FIST:
+            self._handle_safety_event(SafetyEvent.DISARM, now=now)
+            if CalibrationStage.OPEN not in self._springvr_captured_stages:
+                self.springvr_preflight = self._with_preflight_message(
+                    self.springvr_preflight,
+                    "capture open calibration before fist",
+                )
+                return
+            self.springvr_calibration_stage = CalibrationStage.FIST
+            self._springvr_calibration_samples = []
+        elif selected is SpringVrAction.CAPTURE_SIDE:
+            self._handle_safety_event(SafetyEvent.DISARM, now=now)
+            if CalibrationStage.FIST not in self._springvr_captured_stages:
+                self.springvr_preflight = self._with_preflight_message(
+                    self.springvr_preflight,
+                    "capture fist calibration before side",
+                )
+                return
+            self.springvr_calibration_stage = CalibrationStage.SIDE
+            self._springvr_calibration_samples = []
+
+    def _capture_springvr_frames(self, frames: list[SpringVrFrame]) -> None:
+        stage = self.springvr_calibration_stage
+        session = self.springvr_calibration_session
+        if stage is None or session is None or not frames:
+            return
+        self._springvr_calibration_samples.extend(frames)
+        required = 60 if stage is CalibrationStage.SIDE else 30
+        if len(self._springvr_calibration_samples) < required:
+            return
+        samples = tuple(self._springvr_calibration_samples[:required])
+        self._springvr_calibration_samples = []
+        try:
+            session.capture(stage, samples)
+            self._springvr_captured_stages.add(stage)
+            if stage is CalibrationStage.SIDE:
+                last = samples[-1]
+                fingerprint = self.springvr_preflight.sdk_fingerprint
+                if not fingerprint:
+                    raise ValueError("verified SpringVR SDK fingerprint is required")
+                calibration = session.finish(
+                    device_id=last.device_id,
+                    coordinate_space=last.coordinate_space,
+                    sdk_fingerprint=fingerprint,
+                )
+                path = self._selected_springvr_calibration_path()
+                if path is None:
+                    path = self._default_springvr_calibration_path(last.device_id)
+                calibration.save(path)
+                self.springvr_calibration = calibration
+                self.springvr_retargeter = SpringVrRetargeter(calibration)
+        except (OSError, ValueError) as exc:
+            self.springvr_preflight = self._with_preflight_message(
+                self.springvr_preflight,
+                f"SpringVR {stage.value} calibration failed: {exc}",
+            )
+
+    def _springvr_can_arm(self) -> bool:
+        health = self.springvr_health.snapshot(self._springvr_last_wall_now)
+        preflight = self.springvr_preflight
+        return (
+            preflight.sdk_ok
+            and preflight.usb_ok
+            and (preflight.miiglove_running or preflight.launched)
+            and preflight.udp_bound
+            and self.springvr_calibration is not None
+            and self.springvr_frame is not None
+            and health.complete
+            and not health.stale
+        )
 
     def _start_dashboard(self) -> None:
         if not self.config.gui:
@@ -221,6 +471,13 @@ class OfficialRuntime:
 
     def _handle_safety_event(self, event: SafetyEvent, *, now: float) -> None:
         selected = SafetyEvent(event)
+        if (
+            selected is SafetyEvent.ARM
+            and self.config.input == "springvr"
+            and not self._springvr_can_arm()
+        ):
+            self.arbiter.handle(SafetyEvent.DISARM, now=now)
+            return
         if selected in {
             SafetyEvent.HOLD,
             SafetyEvent.DISARM,
@@ -236,7 +493,12 @@ class OfficialRuntime:
                 event = self.queues.events.get_nowait()
             except Empty:
                 return
-            self._handle_safety_event(SafetyEvent(event), now=now)
+            try:
+                springvr_action = SpringVrAction(event)
+            except (TypeError, ValueError):
+                self._handle_safety_event(SafetyEvent(event), now=now)
+            else:
+                self._handle_springvr_action(springvr_action, now=now)
 
     def _drain_manual(self, now: float) -> None:
         latest: OfficialCommand20 | None = None
@@ -262,6 +524,97 @@ class OfficialRuntime:
             return
         command = self.glove_retargeter.map(raw)
         self.arbiter.ingest(SourceFrame(now, raw.sequence, "glove", raw.hand, command))
+
+    def _poll_springvr(self, now: float, *, wall_now: float) -> None:
+        receiver = self.springvr_receiver
+        accepted_frames: list[SpringVrFrame] = []
+        if receiver is not None:
+            while True:
+                try:
+                    frame = receiver.receive_once(timeout=0.0)
+                except (BlockingIOError, TimeoutError, socket.timeout):
+                    break
+                except ValueError as exc:
+                    self.springvr_health.reject(str(exc))
+                    continue
+                except OSError as exc:
+                    self.springvr_health.reject(f"SpringVR UDP receive failed: {exc}")
+                    break
+                if frame.command != 0:
+                    self.springvr_health.reject(
+                        f"SpringVR command {frame.command} is not a pose frame"
+                    )
+                    continue
+                expected_device = self._springvr_active_device_id
+                if expected_device is not None and frame.device_id != expected_device:
+                    self.springvr_health.reject(
+                        f"SpringVR device {frame.device_id} does not match {expected_device}"
+                    )
+                    continue
+                if (
+                    self.springvr_calibration is not None
+                    and frame.coordinate_space
+                    != self.springvr_calibration.coordinate_space
+                ):
+                    self.springvr_health.reject(
+                        "SpringVR coordinate space does not match calibration"
+                    )
+                    continue
+                if not self.springvr_health.accept(frame):
+                    continue
+                if self._springvr_active_device_id is None:
+                    self._springvr_active_device_id = frame.device_id
+                    self._load_springvr_calibration()
+                accepted_frames.append(frame)
+        self._capture_springvr_frames(accepted_frames)
+        if accepted_frames:
+            frame = accepted_frames[-1]
+            self.springvr_frame = frame
+            if self.springvr_retargeter is not None:
+                try:
+                    command = self.springvr_retargeter.map(frame)
+                except ValueError as exc:
+                    self.springvr_health.reject(str(exc))
+                else:
+                    self.springvr_command = command
+                    self.arbiter.ingest(
+                        SourceFrame(now, frame.counter, "springvr", self.config.hand, command)
+                    )
+        self._springvr_last_wall_now = wall_now
+        stale = self.springvr_health.snapshot(wall_now).stale
+        if stale and not self._springvr_was_stale:
+            self._handle_safety_event(SafetyEvent.DISARM, now=now)
+        self._springvr_was_stale = stale
+
+    def _springvr_feedback(self, *, wall_now: float) -> SpringVrFeedback:
+        health = self.springvr_health.snapshot(wall_now)
+        preflight = self.springvr_preflight
+        protocol_ok = self.springvr_frame is not None and health.valid > 0 and not health.stale
+        integrity_checks = (
+            ("sdk", preflight.sdk_ok, preflight.message),
+            ("usb", preflight.usb_ok, preflight.driver),
+            (
+                "miiglove",
+                preflight.miiglove_running or preflight.launched,
+                preflight.message,
+            ),
+            ("udp", preflight.udp_bound, preflight.message),
+            ("protocol", protocol_ok, health.last_error),
+            ("calibration", self.springvr_calibration is not None, ""),
+            ("motion", health.complete, ""),
+        )
+        target_q16 = tuple(self.mapper.to_q16(self.springvr_command).values())
+        return SpringVrFeedback(
+            preflight,
+            self.springvr_frame,
+            health,
+            self.springvr_calibration_stage.value if self.springvr_calibration_stage else "",
+            self.springvr_calibration is not None,
+            self.springvr_command,
+            target_q16,
+            self._springvr_actual_q16,
+            integrity_checks,
+        )
 
     def _poll_replay(self, now: float) -> None:
         if self.replay is None:
@@ -335,6 +688,7 @@ class OfficialRuntime:
         frames = 0
         final_time = 0.0
         last_decision = self.arbiter.tick(0.0)
+        self._start_springvr()
         self._start_dashboard()
         self._start_camera()
         if self.config.input == "glove":
@@ -353,6 +707,8 @@ class OfficialRuntime:
                 self._drain_events(now)
                 self._drain_manual(now)
                 self._poll_glove(now)
+                if self.config.input == "springvr":
+                    self._poll_springvr(now, wall_now=time.monotonic())
                 self._poll_replay(now)
                 self._poll_camera(now)
                 last_decision = self.arbiter.tick(now)
@@ -366,6 +722,11 @@ class OfficialRuntime:
                 if not last_decision.estopped:
                     self.backend.step()
                 state = self.backend.get_state()
+                self._springvr_actual_q16 = tuple(
+                    state.positions[name]
+                    for name in self.mapper.to_q16(self.springvr_command)
+                    if name in state.positions
+                )
                 final_time = state.simulation_time
                 tactile: TactileFrame | None = None
                 if self.config.tactile == "simulated":
@@ -392,6 +753,11 @@ class OfficialRuntime:
                         hold=last_decision.hold,
                         estopped=last_decision.estopped,
                         input_mode=last_decision.mode.value,
+                        springvr=(
+                            self._springvr_feedback(wall_now=time.monotonic())
+                            if self.config.input == "springvr"
+                            else None
+                        ),
                     ),
                 )
                 frames += 1
@@ -402,6 +768,8 @@ class OfficialRuntime:
         finally:
             if self.glove_receiver is not None:
                 self.glove_receiver.close()
+            if self.springvr_receiver is not None:
+                self.springvr_receiver.close()
             camera_exitcode, camera_alive = self._shutdown_camera()
             self.backend.shutdown()
             exitcode, alive = self._shutdown_dashboard()

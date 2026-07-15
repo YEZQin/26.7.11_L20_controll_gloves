@@ -15,6 +15,9 @@ from .runtime import OfficialRuntime, RuntimeConfig
 from .tactile import TactileReplay
 from .dex_service import build_wsl_command
 from .hand_landmarker import install_hand_model, verify_hand_model
+from .springvr_health import SpringVrIntegrityMonitor
+from .springvr_launcher import MiigloveLauncher
+from .springvr_receiver import SpringVrUdpReceiver
 
 
 def _non_negative(value: str) -> int:
@@ -62,7 +65,7 @@ def parser() -> argparse.ArgumentParser:
 
     gui = commands.add_parser("gui", help="打开 MuJoCo 模型窗口与五页控制站")
     gui.add_argument("--hand", choices=("left", "right"), default="right")
-    gui.add_argument("--input", choices=("manual", "glove", "replay", "camera", "ros2"), default="manual")
+    gui.add_argument("--input", choices=("manual", "glove", "replay", "camera", "ros2", "springvr"), default="manual")
     gui.add_argument("--replay-path", type=Path)
     gui.add_argument("--tactile", choices=("simulated", "replay", "ros2"), default="simulated")
     gui.add_argument("--tactile-replay-path", type=Path)
@@ -77,6 +80,25 @@ def parser() -> argparse.ArgumentParser:
     gui.add_argument("--camera-width", type=_positive, default=1280)
     gui.add_argument("--camera-height", type=_positive, default=720)
     gui.add_argument("--camera-auto-arm", action=argparse.BooleanOptionalAction, default=None)
+    gui.add_argument("--springvr-sdk-root", type=Path)
+    gui.add_argument("--springvr-host", default="0.0.0.0")
+    gui.add_argument("--springvr-port", type=int, default=7655)
+    gui.add_argument("--springvr-device-id", type=int)
+    gui.add_argument("--springvr-launch", action=argparse.BooleanOptionalAction, default=None)
+    gui.add_argument("--springvr-calibration-path", type=Path)
+
+    springvr_check = commands.add_parser(
+        "springvr-check", help="校验 SpringVR SDK、USB、Miiglove 与 UDP 准备状态"
+    )
+    springvr_check.add_argument("--sdk-root", type=Path)
+
+    springvr_listen = commands.add_parser(
+        "springvr-listen", help="仅监听并校验 Miiglove SpringVR UDP 二进制帧"
+    )
+    springvr_listen.add_argument("--host", default="0.0.0.0")
+    springvr_listen.add_argument("--port", type=int, default=7655)
+    springvr_listen.add_argument("--count", type=_non_negative, default=0)
+    springvr_listen.add_argument("--timeout", type=float, default=None)
 
     camera_validate = commands.add_parser("camera-validate", help="校验摄像头、MediaPipe 与 WSL 优化器")
     camera_validate.add_argument("--hand", choices=("left", "right", "both"), default="both")
@@ -144,6 +166,53 @@ def dispatch(args: argparse.Namespace) -> int:
         path = install_hand_model(args.destination)
         print(f"model={path} verified=true hardware_output=false")
         return 0
+    if args.command == "springvr-check":
+        result = MiigloveLauncher(args.sdk_root).check_and_launch()
+        print(
+            f"sdk_ok={str(result.sdk_ok).lower()} usb_ok={str(result.usb_ok).lower()} "
+            f"miiglove_running={str(result.miiglove_running).lower()} "
+            f"launched={str(result.launched).lower()} "
+            f"udp_bound={str(result.udp_bound).lower()} driver={result.driver!r} "
+            f"sdk_fingerprint={result.sdk_fingerprint!r} message={result.message!r} "
+            "hardware_output=false"
+        )
+        return 0
+    if args.command == "springvr-listen":
+        monitor = SpringVrIntegrityMonitor("right")
+        with SpringVrUdpReceiver(args.host, args.port) as receiver:
+            print(
+                f"listening udp://{receiver.address[0]}:{receiver.address[1]} "
+                "hardware_output=false"
+            )
+            received = 0
+            while args.count == 0 or received < args.count:
+                try:
+                    frame = receiver.receive_once(timeout=args.timeout)
+                except socket.timeout:
+                    print("SpringVR receive timeout", file=sys.stderr)
+                    return 1
+                except ValueError as exc:
+                    print(f"SpringVR invalid frame: {exc}", file=sys.stderr)
+                    return 1
+                if frame.command != 0:
+                    print(
+                        f"SpringVR invalid frame: command {frame.command} is not pose data",
+                        file=sys.stderr,
+                    )
+                    return 1
+                if not monitor.accept(frame):
+                    print(
+                        f"SpringVR invalid frame: {monitor.snapshot(frame.received_at).last_error}",
+                        file=sys.stderr,
+                    )
+                    return 1
+                health = monitor.snapshot(frame.received_at)
+                print(
+                    f"device={frame.device_id} counter={frame.counter} fps={health.fps:.1f} "
+                    f"coordinate_space={frame.coordinate_space} hardware_output=false"
+                )
+                received += 1
+        return 0
     if args.command == "camera-validate":
         hands = ("left", "right") if args.hand == "both" else (args.hand,)
         for hand in hands:
@@ -185,6 +254,16 @@ def dispatch(args: argparse.Namespace) -> int:
                     if args.camera_auto_arm is not None
                     else args.input == "camera"
                 ),
+                springvr_sdk_root=args.springvr_sdk_root,
+                springvr_host=args.springvr_host,
+                springvr_port=args.springvr_port,
+                springvr_device_id=args.springvr_device_id,
+                springvr_launch=(
+                    args.springvr_launch
+                    if args.springvr_launch is not None
+                    else args.input == "springvr"
+                ),
+                springvr_calibration_path=args.springvr_calibration_path,
             ),
             args.frames,
         )
