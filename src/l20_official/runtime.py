@@ -351,6 +351,7 @@ class OfficialRuntime:
     def _handle_springvr_action(self, action: SpringVrAction, *, now: float = 0.0) -> None:
         selected = SpringVrAction(action)
         if selected is SpringVrAction.LAUNCH_CHECK:
+            self._handle_safety_event(SafetyEvent.DISARM, now=now)
             launcher = self.springvr_launcher or MiigloveLauncher(self.config.springvr_sdk_root)
             self.springvr_launcher = launcher
             udp_bound = self.springvr_preflight.udp_bound

@@ -1356,3 +1356,71 @@ def test_first_cleanup_error_is_raised_after_successful_run_cleanup_finishes() -
 
     assert runtime.springvr_receiver is None
     assert calls == ["backend.shutdown", "dashboard.shutdown"]
+
+
+@pytest.mark.parametrize("preflight_succeeds", [True, False])
+def test_launch_recheck_always_disarms_and_requires_a_new_explicit_arm(
+    tmp_path: Path, preflight_succeeds: bool
+) -> None:
+    path = tmp_path / "calibration.json"
+    _calibration().save(path)
+    ready = SpringVrPreflight(
+        True, True, "driver=1", True, False, False, "ready", "abc"
+    )
+    failed = SpringVrPreflight(
+        False, False, "", False, False, False, "preflight failed", ""
+    )
+    launcher = FakeLauncher(ready)
+    receiver = FakeReceiver([
+        _frame(counter=1, received_at=1.0),
+        _frame(counter=2, received_at=1.01, rotations=_moving_selected_rotations(0.1)),
+        _frame(counter=3, received_at=1.02, rotations=_moving_selected_rotations(0.1)),
+        _frame(counter=4, received_at=1.03, rotations=_moving_selected_rotations(0.1)),
+    ])
+    backend = RecordingBackend()
+    runtime = OfficialRuntime(
+        RuntimeConfig(
+            input="springvr", springvr_device_id=2,
+            springvr_calibration_path=path,
+        ),
+        springvr_receiver=receiver,
+        springvr_launcher=launcher,
+        backend=backend,  # type: ignore[arg-type]
+    )
+    runtime._start_springvr()
+    runtime._poll_springvr(now=0.0, wall_now=1.03)
+    runtime._handle_safety_event(SafetyEvent.ARM, now=0.01)
+    assert runtime.arbiter.armed
+
+    launcher.result = ready if preflight_succeeds else failed
+    runtime._handle_springvr_action(SpringVrAction.LAUNCH_CHECK, now=0.02)
+    assert not runtime.arbiter.armed
+    assert runtime.arbiter.hold
+
+    before = runtime.arbiter.last_command
+    receiver.frames.append(
+        _frame(counter=5, received_at=1.04, rotations=_moving_selected_rotations(0.2))
+    )
+    runtime._poll_springvr(now=0.03, wall_now=1.04)
+    decision = runtime.arbiter.tick(0.03)
+    if decision.hold:
+        backend.hold()
+    else:
+        backend.command(runtime.mapper.to_q21(decision.command))
+    assert decision.hold and not decision.armed
+    assert runtime.arbiter.last_command == before
+    assert backend.commands == []
+
+    if not preflight_succeeds:
+        launcher.result = ready
+        runtime._handle_springvr_action(SpringVrAction.LAUNCH_CHECK, now=0.04)
+        assert not runtime.arbiter.armed
+    runtime._handle_safety_event(SafetyEvent.ARM, now=0.05)
+    assert runtime.arbiter.armed
+    receiver.frames.append(
+        _frame(counter=6, received_at=1.06, rotations=_moving_selected_rotations(0.3))
+    )
+    runtime._poll_springvr(now=0.06, wall_now=1.06)
+    recovered = runtime.arbiter.tick(0.06)
+    assert recovered.armed and not recovered.hold
+    assert runtime.arbiter.last_command != before
