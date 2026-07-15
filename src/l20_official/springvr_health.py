@@ -88,6 +88,19 @@ class SpringVrIntegrityMonitor:
         self._rejected += 1
         self._last_error = reason
 
+    def reset_session(self) -> None:
+        """Forget stream-local continuity after a confirmed stale boundary.
+
+        Lifetime totals remain available for diagnostics, while FPS, counter and
+        motion completeness start from the new Miiglove stream session.
+        """
+        self._receive_times.clear()
+        self._motion_ranges = [0.0] * 48
+        self._previous_rotations = None
+        self._last_received_at = None
+        self._last_counter = None
+        self._last_error = ""
+
     def snapshot(self, now: float) -> SpringVrHealthSnapshot:
         self._trim_receive_times(now)
         frame_age_ms = (

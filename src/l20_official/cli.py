@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from dataclasses import replace
 from pathlib import Path
 import socket
 import subprocess
@@ -91,6 +92,8 @@ def parser() -> argparse.ArgumentParser:
         "springvr-check", help="校验 SpringVR SDK、USB、Miiglove 与 UDP 准备状态"
     )
     springvr_check.add_argument("--sdk-root", type=Path)
+    springvr_check.add_argument("--host", default="0.0.0.0")
+    springvr_check.add_argument("--port", type=int, default=7655)
 
     springvr_listen = commands.add_parser(
         "springvr-listen", help="仅监听并校验 Miiglove SpringVR UDP 二进制帧"
@@ -168,6 +171,24 @@ def dispatch(args: argparse.Namespace) -> int:
         return 0
     if args.command == "springvr-check":
         result = MiigloveLauncher(args.sdk_root).check_and_launch()
+        udp_bound = False
+        udp_message = ""
+        receiver = None
+        try:
+            receiver = SpringVrUdpReceiver(args.host, args.port)
+            udp_bound = True
+        except OSError as exc:
+            udp_message = f"SpringVR UDP bind failed: {exc}"
+        finally:
+            if receiver is not None:
+                receiver.close()
+        result = replace(
+            result,
+            udp_bound=udp_bound,
+            message="; ".join(
+                part for part in (result.message, udp_message) if part
+            ),
+        )
         print(
             f"sdk_ok={str(result.sdk_ok).lower()} usb_ok={str(result.usb_ok).lower()} "
             f"miiglove_running={str(result.miiglove_running).lower()} "
@@ -176,7 +197,12 @@ def dispatch(args: argparse.Namespace) -> int:
             f"sdk_fingerprint={result.sdk_fingerprint!r} message={result.message!r} "
             "hardware_output=false"
         )
-        return 0
+        return 0 if (
+            result.sdk_ok
+            and result.usb_ok
+            and (result.miiglove_running or result.launched)
+            and result.udp_bound
+        ) else 1
     if args.command == "springvr-listen":
         monitor = SpringVrIntegrityMonitor("right")
         with SpringVrUdpReceiver(args.host, args.port) as receiver:
@@ -189,20 +215,29 @@ def dispatch(args: argparse.Namespace) -> int:
                 try:
                     frame = receiver.receive_once(timeout=args.timeout)
                 except socket.timeout:
-                    print("SpringVR receive timeout", file=sys.stderr)
+                    print(
+                        "SpringVR receive timeout hardware_output=false",
+                        file=sys.stderr,
+                    )
                     return 1
                 except ValueError as exc:
-                    print(f"SpringVR invalid frame: {exc}", file=sys.stderr)
+                    print(
+                        f"SpringVR invalid frame: {exc} hardware_output=false",
+                        file=sys.stderr,
+                    )
                     return 1
                 if frame.command != 0:
                     print(
-                        f"SpringVR invalid frame: command {frame.command} is not pose data",
+                        f"SpringVR invalid frame: command {frame.command} is not pose data "
+                        "hardware_output=false",
                         file=sys.stderr,
                     )
                     return 1
                 if not monitor.accept(frame):
                     print(
-                        f"SpringVR invalid frame: {monitor.snapshot(frame.received_at).last_error}",
+                        f"SpringVR invalid frame: "
+                        f"{monitor.snapshot(frame.received_at).last_error} "
+                        "hardware_output=false",
                         file=sys.stderr,
                     )
                     return 1

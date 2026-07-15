@@ -74,7 +74,13 @@ def _queues() -> RuntimeQueues:
     return RuntimeQueues(Queue(maxsize=1), Queue(), Queue(maxsize=1), Queue(maxsize=1))
 
 
-def _calibration(*, fingerprint: str = "abc") -> SpringVrCalibration:
+def _calibration(
+    *,
+    fingerprint: str = "abc",
+    device_id: int = 2,
+    hand: str = "right",
+    coordinate_space: str = "local",
+) -> SpringVrCalibration:
     channels = []
     for slot in (0, 1, 2, 3, 4, 15, 16, 17, 18, 19):
         channels.append(
@@ -104,9 +110,9 @@ def _calibration(*, fingerprint: str = "abc") -> SpringVrCalibration:
         )
     return SpringVrCalibration(
         1,
-        2,
-        "right",
-        "local",
+        device_id,
+        hand,
+        coordinate_space,
         fingerprint,
         (IDENTITY,) * 48,
         tuple(sorted(channels, key=lambda channel: channel.slot)),
@@ -412,6 +418,120 @@ def test_mismatched_calibration_identity_fails_closed(tmp_path: Path) -> None:
     assert "fingerprint" in runtime.springvr_preflight.message.lower()
 
 
+def test_mismatched_calibration_hand_fails_closed(tmp_path: Path) -> None:
+    calibration_path = tmp_path / "device-2-right.json"
+    _calibration(hand="left").save(calibration_path)
+    launcher = FakeLauncher(
+        SpringVrPreflight(True, True, "driver=1", True, False, False, "ok", "abc")
+    )
+    runtime = OfficialRuntime(
+        RuntimeConfig(
+            hand="right",
+            input="springvr",
+            springvr_device_id=2,
+            springvr_calibration_path=calibration_path,
+        ),
+        springvr_receiver=FakeReceiver(),
+        springvr_launcher=launcher,
+    )
+
+    runtime._start_springvr()
+
+    assert runtime.springvr_calibration is None
+    assert runtime.springvr_retargeter is None
+    assert "hand" in runtime.springvr_preflight.message.lower()
+
+
+def test_recheck_with_new_sdk_invalidates_previously_loaded_calibration(
+    tmp_path: Path,
+) -> None:
+    calibration_path = tmp_path / "device-2-right.json"
+    _calibration(fingerprint="old-sdk").save(calibration_path)
+    launcher = FakeLauncher(
+        SpringVrPreflight(True, True, "driver=1", True, False, False, "ok", "old-sdk")
+    )
+    runtime = OfficialRuntime(
+        RuntimeConfig(
+            hand="right",
+            input="springvr",
+            springvr_device_id=2,
+            springvr_calibration_path=calibration_path,
+        ),
+        springvr_receiver=FakeReceiver(),
+        springvr_launcher=launcher,
+    )
+    runtime._start_springvr()
+    assert runtime.springvr_calibration is not None
+
+    launcher.result = SpringVrPreflight(
+        True, True, "driver=2", True, False, False, "ok", "new-sdk"
+    )
+    runtime._handle_springvr_action(SpringVrAction.LAUNCH_CHECK)
+    runtime._handle_safety_event(SafetyEvent.ARM, now=0.0)
+
+    assert runtime.springvr_calibration is None
+    assert runtime.springvr_retargeter is None
+    assert not runtime._springvr_feedback(wall_now=0.0).calibration_ready
+    assert not runtime.arbiter.armed
+
+
+@pytest.mark.parametrize(
+    ("calibration", "frame", "error_text"),
+    [
+        (_calibration(device_id=3), _frame(device_id=2), "device"),
+        (
+            _calibration(coordinate_space="local"),
+            SpringVrFrame(
+                1.0,
+                2,
+                1,
+                0,
+                "world",
+                ((0.0, 0.0, 0.0),) * 8,
+                (0.0,) * 53,
+                (IDENTITY,) * 48,
+                1,
+            ),
+            "coordinate",
+        ),
+    ],
+)
+def test_first_auto_device_frame_rejects_mismatched_default_calibration(
+    monkeypatch,
+    tmp_path: Path,
+    calibration: SpringVrCalibration,
+    frame: SpringVrFrame,
+    error_text: str,
+) -> None:
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    path = (
+        tmp_path
+        / "L20Control"
+        / "springvr_calibration"
+        / "device-2-right.json"
+    )
+    calibration.save(path)
+    launcher = FakeLauncher(
+        SpringVrPreflight(True, True, "driver=1", True, False, False, "ok", "abc")
+    )
+    runtime = OfficialRuntime(
+        RuntimeConfig(hand="right", input="springvr"),
+        springvr_receiver=FakeReceiver([frame]),
+        springvr_launcher=launcher,
+    )
+    runtime._start_springvr()
+    runtime.arbiter.arm(now=0.0)
+
+    runtime._poll_springvr(now=0.01, wall_now=1.0)
+
+    feedback = runtime._springvr_feedback(wall_now=1.0)
+    assert runtime.springvr_calibration is None
+    assert runtime.springvr_retargeter is None
+    assert feedback.health.rejected >= 1
+    assert error_text in feedback.health.last_error.lower()
+    assert runtime.arbiter.tick(0.01).command == runtime.safe_command
+
+
 def test_guided_actions_capture_open_fist_side_and_persist_calibration(
     monkeypatch, tmp_path: Path
 ) -> None:
@@ -461,6 +581,7 @@ def test_guided_actions_capture_open_fist_side_and_persist_calibration(
         )
         counter += count
         runtime._poll_springvr(now=counter / 1000.0, wall_now=1.0 + counter / 1000.0)
+        assert runtime.springvr_calibration_stage is None
 
     assert captures == [
         (CalibrationStage.OPEN, 30),
@@ -470,6 +591,15 @@ def test_guided_actions_capture_open_fist_side_and_persist_calibration(
     assert finished == [(2, "local", "abc")]
     assert runtime.springvr_calibration is not None
     assert target.is_file()
+    saved = target.read_bytes()
+    receiver.frames.extend(
+        _frame(counter=value, received_at=1.0 + value / 1000.0)
+        for value in range(counter, counter + 120)
+    )
+    runtime._poll_springvr(now=0.5, wall_now=1.5)
+    assert len(captures) == 3
+    assert len(finished) == 1
+    assert target.read_bytes() == saved
 
 
 def test_guided_calibration_rejects_out_of_order_stage() -> None:
@@ -506,3 +636,60 @@ def test_arm_is_rejected_until_springvr_integrity_is_ready(tmp_path: Path) -> No
 
     assert not runtime.arbiter.armed
     assert runtime.arbiter.hold
+
+
+def test_udp_receive_oserror_closes_old_receiver_and_check_rebinds() -> None:
+    class BrokenReceiver(FakeReceiver):
+        def receive_once(self, *, timeout: float | None = None) -> SpringVrFrame:
+            raise OSError("port failed")
+
+    broken = BrokenReceiver()
+    replacement = FakeReceiver()
+    calls: list[tuple[str, int]] = []
+
+    def factory(host: str, port: int) -> FakeReceiver:
+        calls.append((host, port))
+        return replacement
+
+    runtime = OfficialRuntime(
+        RuntimeConfig(input="springvr", springvr_launch=False),
+        springvr_receiver=broken,
+        springvr_receiver_factory=factory,  # type: ignore[arg-type]
+    )
+    runtime.springvr_preflight = SpringVrPreflight(
+        True, True, "driver=1", True, False, True, "old", "abc"
+    )
+
+    runtime._poll_springvr(now=0.0, wall_now=1.0)
+    assert broken.closed
+    assert runtime.springvr_receiver is None
+    assert not runtime.springvr_preflight.udp_bound
+
+    runtime._handle_springvr_action(SpringVrAction.CHECK_UDP)
+
+    assert calls == [("0.0.0.0", 7655)]
+    assert runtime.springvr_receiver is replacement
+    assert runtime.springvr_preflight.udp_bound
+    assert "port failed" not in runtime.springvr_preflight.message
+
+
+def test_stale_stream_accepts_reset_counter_as_new_session_without_auto_arm() -> None:
+    receiver = FakeReceiver([_frame(counter=1000, received_at=1.0)])
+    runtime = OfficialRuntime(
+        RuntimeConfig(input="springvr", springvr_launch=False),
+        springvr_receiver=receiver,
+    )
+    runtime.arbiter.arm(now=0.0)
+    runtime._poll_springvr(now=0.0, wall_now=1.0)
+    runtime._poll_springvr(now=0.2, wall_now=1.151)
+    receiver.frames.extend(
+        [_frame(counter=0, received_at=1.16), _frame(counter=1, received_at=1.17)]
+    )
+
+    runtime._poll_springvr(now=0.21, wall_now=1.17)
+
+    feedback = runtime._springvr_feedback(wall_now=1.17)
+    assert feedback.health.last_counter == 1
+    assert feedback.health.valid == 3
+    assert not feedback.health.stale
+    assert not runtime.arbiter.armed

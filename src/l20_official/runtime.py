@@ -242,7 +242,16 @@ class OfficialRuntime:
                     f"cannot bind SpringVR UDP: {exc}",
                 )
                 return False
-        self.springvr_preflight = replace(self.springvr_preflight, udp_bound=True)
+        retained = "; ".join(
+            part.strip()
+            for part in self.springvr_preflight.message.split(";")
+            if part.strip()
+            and not part.strip().startswith("cannot bind SpringVR UDP")
+            and not part.strip().startswith("SpringVR UDP receive failed")
+        )
+        self.springvr_preflight = replace(
+            self.springvr_preflight, udp_bound=True, message=retained
+        )
         return True
 
     def _default_springvr_calibration_path(self, device_id: int) -> Path:
@@ -259,7 +268,36 @@ class OfficialRuntime:
             return None
         return self._default_springvr_calibration_path(self._springvr_active_device_id)
 
-    def _load_springvr_calibration(self) -> None:
+    def _invalidate_springvr_calibration(self) -> None:
+        self.springvr_calibration = None
+        self.springvr_retargeter = None
+
+    def _calibration_identity_error(
+        self,
+        calibration: SpringVrCalibration,
+        frame: SpringVrFrame | None = None,
+    ) -> str:
+        if calibration.hand != self.config.hand:
+            return "SpringVR calibration hand does not match runtime"
+        expected_device = self._springvr_active_device_id
+        if expected_device is not None and calibration.device_id != expected_device:
+            return "SpringVR calibration device does not match active device"
+        if frame is not None:
+            if frame.device_id != calibration.device_id:
+                return "SpringVR frame device does not match calibration"
+            if frame.coordinate_space != calibration.coordinate_space:
+                return "SpringVR frame coordinate space does not match calibration"
+        fingerprint = self.springvr_preflight.sdk_fingerprint
+        if self.springvr_preflight.sdk_ok and not fingerprint:
+            return "verified SpringVR SDK fingerprint is missing"
+        if fingerprint and calibration.sdk_fingerprint != fingerprint:
+            return "SpringVR calibration SDK fingerprint does not match verified SDK"
+        return ""
+
+    def _load_springvr_calibration(
+        self, *, frame: SpringVrFrame | None = None
+    ) -> str:
+        self._invalidate_springvr_calibration()
         path = self._selected_springvr_calibration_path()
         if path is None or not path.is_file():
             if self.config.springvr_calibration_path is not None:
@@ -267,35 +305,24 @@ class OfficialRuntime:
                     self.springvr_preflight,
                     f"SpringVR calibration file is missing: {path}",
                 )
-            return
+            return ""
         try:
             calibration = SpringVrCalibration.load(path)
         except (OSError, ValueError) as exc:
+            error = f"cannot load SpringVR calibration: {exc}"
             self.springvr_preflight = self._with_preflight_message(
-                self.springvr_preflight, f"cannot load SpringVR calibration: {exc}"
+                self.springvr_preflight, error
             )
-            return
-        error = ""
-        if calibration.hand != self.config.hand:
-            error = "SpringVR calibration hand does not match runtime"
-        elif (
-            self.config.springvr_device_id is not None
-            and calibration.device_id != self.config.springvr_device_id
-        ):
-            error = "SpringVR calibration device does not match runtime"
-        elif (
-            self.springvr_preflight.sdk_fingerprint
-            and calibration.sdk_fingerprint != self.springvr_preflight.sdk_fingerprint
-        ):
-            error = "SpringVR calibration SDK fingerprint does not match verified SDK"
+            return error
+        error = self._calibration_identity_error(calibration, frame)
         if error:
             self.springvr_preflight = self._with_preflight_message(
                 self.springvr_preflight, error
             )
-            return
-        self._springvr_active_device_id = calibration.device_id
+            return error
         self.springvr_calibration = calibration
         self.springvr_retargeter = SpringVrRetargeter(calibration)
+        return ""
 
     @staticmethod
     def _springvr_presets() -> dict[str, list[float]]:
@@ -373,6 +400,7 @@ class OfficialRuntime:
         try:
             session.capture(stage, samples)
             self._springvr_captured_stages.add(stage)
+            self.springvr_calibration_stage = None
             if stage is CalibrationStage.SIDE:
                 last = samples[-1]
                 fingerprint = self.springvr_preflight.sdk_fingerprint
@@ -404,7 +432,11 @@ class OfficialRuntime:
             and (preflight.miiglove_running or preflight.launched)
             and preflight.udp_bound
             and self.springvr_calibration is not None
+            and self.springvr_retargeter is not None
             and self.springvr_frame is not None
+            and not self._calibration_identity_error(
+                self.springvr_calibration, self.springvr_frame
+            )
             and health.complete
             and not health.stale
         )
@@ -528,6 +560,16 @@ class OfficialRuntime:
     def _poll_springvr(self, now: float, *, wall_now: float) -> None:
         receiver = self.springvr_receiver
         accepted_frames: list[SpringVrFrame] = []
+        health_before = self.springvr_health.snapshot(wall_now)
+        reset_session = health_before.stale and health_before.last_counter is not None
+        disarmed_for_stale = False
+        if (
+            health_before.stale
+            and health_before.last_counter is not None
+            and not self._springvr_was_stale
+        ):
+            self._handle_safety_event(SafetyEvent.DISARM, now=now)
+            disarmed_for_stale = True
         if receiver is not None:
             while True:
                 try:
@@ -538,7 +580,15 @@ class OfficialRuntime:
                     self.springvr_health.reject(str(exc))
                     continue
                 except OSError as exc:
-                    self.springvr_health.reject(f"SpringVR UDP receive failed: {exc}")
+                    message = f"SpringVR UDP receive failed: {exc}"
+                    self.springvr_health.reject(message)
+                    try:
+                        receiver.close()
+                    finally:
+                        self.springvr_receiver = None
+                        self.springvr_preflight = self._with_preflight_message(
+                            replace(self.springvr_preflight, udp_bound=False), message
+                        )
                     break
                 if frame.command != 0:
                     self.springvr_health.reject(
@@ -551,20 +601,25 @@ class OfficialRuntime:
                         f"SpringVR device {frame.device_id} does not match {expected_device}"
                     )
                     continue
-                if (
-                    self.springvr_calibration is not None
-                    and frame.coordinate_space
-                    != self.springvr_calibration.coordinate_space
-                ):
-                    self.springvr_health.reject(
-                        "SpringVR coordinate space does not match calibration"
-                    )
-                    continue
-                if not self.springvr_health.accept(frame):
-                    continue
                 if self._springvr_active_device_id is None:
                     self._springvr_active_device_id = frame.device_id
-                    self._load_springvr_calibration()
+                    calibration_error = self._load_springvr_calibration(frame=frame)
+                    if calibration_error:
+                        self.springvr_health.reject(calibration_error)
+                        continue
+                if self.springvr_calibration is not None:
+                    calibration_error = self._calibration_identity_error(
+                        self.springvr_calibration, frame
+                    )
+                    if calibration_error:
+                        self._invalidate_springvr_calibration()
+                        self.springvr_health.reject(calibration_error)
+                        continue
+                if reset_session:
+                    self.springvr_health.reset_session()
+                    reset_session = False
+                if not self.springvr_health.accept(frame):
+                    continue
                 accepted_frames.append(frame)
         self._capture_springvr_frames(accepted_frames)
         if accepted_frames:
@@ -582,7 +637,7 @@ class OfficialRuntime:
                     )
         self._springvr_last_wall_now = wall_now
         stale = self.springvr_health.snapshot(wall_now).stale
-        if stale and not self._springvr_was_stale:
+        if stale and not self._springvr_was_stale and not disarmed_for_stale:
             self._handle_safety_event(SafetyEvent.DISARM, now=now)
         self._springvr_was_stale = stale
 

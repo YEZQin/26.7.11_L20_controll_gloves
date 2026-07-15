@@ -48,3 +48,20 @@ def test_explicit_rejection_records_the_reason() -> None:
     state = monitor.snapshot(1.0)
     assert (state.total, state.valid, state.rejected) == (1, 0, 1)
     assert state.last_error == "invalid datagram"
+
+
+def test_reset_session_accepts_restarted_counter_and_preserves_totals() -> None:
+    monitor = SpringVrIntegrityMonitor("right")
+    assert monitor.accept(frame(1000, 1.0))
+    assert monitor.snapshot(1.151).stale
+
+    monitor.reset_session()
+
+    assert monitor.accept(frame(0, 1.16))
+    assert monitor.accept(frame(1, 1.17))
+    state = monitor.snapshot(1.17)
+    assert (state.total, state.valid, state.rejected) == (3, 3, 0)
+    assert state.last_counter == 1
+    assert state.fps == 2.0
+    assert state.dropped == 0
+    assert not state.complete

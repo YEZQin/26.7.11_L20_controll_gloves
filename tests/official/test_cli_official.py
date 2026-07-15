@@ -97,7 +97,7 @@ def test_gui_springvr_launch_defaults_true_only_for_springvr_mode(monkeypatch) -
 
 def test_springvr_check_prints_preflight_and_hardware_boundary(monkeypatch, capsys) -> None:
     expected = SpringVrPreflight(
-        True, False, "driver=unknown", True, False, False, "enable UDP", "ABC"
+        True, True, "driver=1", True, False, False, "ok", "ABC"
     )
 
     class Launcher:
@@ -107,14 +107,93 @@ def test_springvr_check_prints_preflight_and_hardware_boundary(monkeypatch, caps
         def check_and_launch(self):
             return expected
 
-    monkeypatch.setattr(cli, "MiigloveLauncher", Launcher)
+    class Receiver:
+        def __init__(self, host, port):
+            assert (host, port) == ("127.0.0.1", 7654)
+            self.closed = False
 
-    assert main(["springvr-check", "--sdk-root", "sdk"]) == 0
+        def close(self):
+            self.closed = True
+
+    monkeypatch.setattr(cli, "MiigloveLauncher", Launcher)
+    monkeypatch.setattr(cli, "SpringVrUdpReceiver", Receiver)
+
+    assert main(
+        [
+            "springvr-check",
+            "--sdk-root",
+            "sdk",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            "7654",
+        ]
+    ) == 0
     output = capsys.readouterr().out
     assert "sdk_ok=true" in output
-    assert "usb_ok=false" in output
+    assert "usb_ok=true" in output
     assert "miiglove_running=true" in output
+    assert "udp_bound=true" in output
+    assert "hardware_output=false" in output
+
+
+@pytest.mark.parametrize(
+    "preflight",
+    [
+        SpringVrPreflight(False, True, "driver=1", True, False, False, "sdk bad", ""),
+        SpringVrPreflight(True, False, "driver=bad", True, False, False, "usb bad", "ABC"),
+        SpringVrPreflight(True, True, "driver=1", False, False, False, "not running", "ABC"),
+    ],
+)
+def test_springvr_check_returns_nonzero_when_required_preflight_fails(
+    monkeypatch, capsys, preflight: SpringVrPreflight
+) -> None:
+    class Launcher:
+        def __init__(self, _sdk_root=None):
+            pass
+
+        def check_and_launch(self):
+            return preflight
+
+    class Receiver:
+        def __init__(self, _host, _port):
+            pass
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(cli, "MiigloveLauncher", Launcher)
+    monkeypatch.setattr(cli, "SpringVrUdpReceiver", Receiver)
+
+    assert main(["springvr-check"]) == 1
+    assert "hardware_output=false" in capsys.readouterr().out
+
+
+def test_springvr_check_reports_udp_bind_failure_without_real_socket(
+    monkeypatch, capsys
+) -> None:
+    expected = SpringVrPreflight(
+        True, True, "driver=1", True, False, False, "ok", "ABC"
+    )
+
+    class Launcher:
+        def __init__(self, _sdk_root=None):
+            pass
+
+        def check_and_launch(self):
+            return expected
+
+    class Receiver:
+        def __init__(self, _host, _port):
+            raise OSError("address in use")
+
+    monkeypatch.setattr(cli, "MiigloveLauncher", Launcher)
+    monkeypatch.setattr(cli, "SpringVrUdpReceiver", Receiver)
+
+    assert main(["springvr-check"]) == 1
+    output = capsys.readouterr().out
     assert "udp_bound=false" in output
+    assert "address in use" in output
     assert "hardware_output=false" in output
 
 
@@ -176,4 +255,46 @@ def test_springvr_listen_returns_nonzero_on_timeout(monkeypatch, capsys) -> None
     monkeypatch.setattr(cli, "SpringVrUdpReceiver", Receiver)
 
     assert main(["springvr-listen", "--count", "1", "--timeout", "0.01"]) == 1
-    assert "timeout" in capsys.readouterr().err.lower()
+    error = capsys.readouterr().err.lower()
+    assert "timeout" in error
+    assert "hardware_output=false" in error
+
+
+@pytest.mark.parametrize("failure", ["decode", "command"])
+def test_springvr_listen_errors_always_state_hardware_boundary(
+    monkeypatch, capsys, failure: str
+) -> None:
+    frame = SpringVrFrame(
+        1.0,
+        2,
+        1,
+        9,
+        "local",
+        ((0.0, 0.0, 0.0),) * 8,
+        (0.0,) * 53,
+        ((0.0, 0.0, 0.0, 1.0),) * 48,
+        7,
+    )
+
+    class Receiver:
+        address = ("0.0.0.0", 7655)
+
+        def __init__(self, *_args):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+        def receive_once(self, *, timeout=None):
+            if failure == "decode":
+                raise ValueError("invalid packet")
+            return frame
+
+    monkeypatch.setattr(cli, "SpringVrUdpReceiver", Receiver)
+
+    assert main(["springvr-listen", "--count", "1"]) == 1
+    error = capsys.readouterr().err
+    assert "hardware_output=false" in error
