@@ -1,7 +1,7 @@
 # SpringVR 数据手套驱动 L20 仿真操作手册
 
 > **SIMULATION ONLY / HARDWARE OUTPUT DISABLED**
-> 本功能只把 SpringVR 数据手套姿态映射到 L20 MuJoCo 仿真。程序不会连接或输出到实体 L20，不创建 CAN、RS485、EtherCAT 或真机 ROS2 命令。所有 CLI 诊断输出都带有 `hardware_output=false`。
+> 本功能只把 SpringVR 数据手套姿态映射到 L20 MuJoCo 仿真。程序不会连接或输出到实体 L20，不创建 CAN、RS485、EtherCAT 或真机 ROS2 命令。本手册列出的 SpringVR 正常诊断及其明确处理的错误路径均输出 `hardware_output=false`；通用参数解析器或未捕获异常不在这项保证内。
 
 ## 1. 系统链路与使用边界
 

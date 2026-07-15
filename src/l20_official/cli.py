@@ -64,7 +64,7 @@ def parser() -> argparse.ArgumentParser:
     validate = commands.add_parser("validate", help="校验官方 URDF/MJCF、哈希和关节映射")
     validate.add_argument("--hand", choices=("left", "right", "both"), default="both")
 
-    gui = commands.add_parser("gui", help="打开 MuJoCo 模型窗口与五页控制站")
+    gui = commands.add_parser("gui", help="打开 MuJoCo 模型窗口与六页控制站")
     gui.add_argument("--hand", choices=("left", "right"), default="right")
     gui.add_argument("--input", choices=("manual", "glove", "replay", "camera", "ros2", "springvr"), default="manual")
     gui.add_argument("--replay-path", type=Path)

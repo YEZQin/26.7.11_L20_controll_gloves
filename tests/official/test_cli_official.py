@@ -20,6 +20,16 @@ def test_gui_defaults_to_manual_and_simulated_tactile() -> None:
     assert args.dashboard
 
 
+def test_root_help_describes_six_page_control_station(capsys) -> None:
+    with pytest.raises(SystemExit) as exited:
+        parser().parse_args(["--help"])
+
+    assert exited.value.code == 0
+    output = capsys.readouterr().out
+    assert "六页控制站" in output
+    assert "五页控制站" not in output
+
+
 def test_validate_reports_upstream_thumb_conflict(capsys) -> None:
     assert main(["validate", "--hand", "both"]) == 0
     output = capsys.readouterr().out
