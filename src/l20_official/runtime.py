@@ -213,6 +213,7 @@ class OfficialRuntime:
         self._springvr_active_device_id = config.springvr_device_id
         self._springvr_was_stale = False
         self._springvr_last_wall_now = 0.0
+        self._springvr_source_sequence = 0
         self._springvr_actual_q16: tuple[float, ...] = ()
 
     @staticmethod
@@ -568,6 +569,7 @@ class OfficialRuntime:
             and health_before.last_counter is not None
             and not self._springvr_was_stale
         ):
+            self._springvr_calibration_samples = []
             self._handle_safety_event(SafetyEvent.DISARM, now=now)
             disarmed_for_stale = True
         if receiver is not None:
@@ -632,12 +634,20 @@ class OfficialRuntime:
                     self.springvr_health.reject(str(exc))
                 else:
                     self.springvr_command = command
+                    self._springvr_source_sequence += 1
                     self.arbiter.ingest(
-                        SourceFrame(now, frame.counter, "springvr", self.config.hand, command)
+                        SourceFrame(
+                            now,
+                            self._springvr_source_sequence,
+                            "springvr",
+                            self.config.hand,
+                            command,
+                        )
                     )
         self._springvr_last_wall_now = wall_now
         stale = self.springvr_health.snapshot(wall_now).stale
         if stale and not self._springvr_was_stale and not disarmed_for_stale:
+            self._springvr_calibration_samples = []
             self._handle_safety_event(SafetyEvent.DISARM, now=now)
         self._springvr_was_stale = stale
 

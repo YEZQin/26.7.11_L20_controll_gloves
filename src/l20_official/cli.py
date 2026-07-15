@@ -205,7 +205,15 @@ def dispatch(args: argparse.Namespace) -> int:
         ) else 1
     if args.command == "springvr-listen":
         monitor = SpringVrIntegrityMonitor("right")
-        with SpringVrUdpReceiver(args.host, args.port) as receiver:
+        try:
+            receiver_context = SpringVrUdpReceiver(args.host, args.port)
+        except OSError as exc:
+            print(
+                f"SpringVR UDP bind failed: {exc} hardware_output=false",
+                file=sys.stderr,
+            )
+            return 1
+        with receiver_context as receiver:
             print(
                 f"listening udp://{receiver.address[0]}:{receiver.address[1]} "
                 "hardware_output=false"
@@ -214,9 +222,16 @@ def dispatch(args: argparse.Namespace) -> int:
             while args.count == 0 or received < args.count:
                 try:
                     frame = receiver.receive_once(timeout=args.timeout)
-                except socket.timeout:
+                except (BlockingIOError, TimeoutError, socket.timeout) as exc:
                     print(
-                        "SpringVR receive timeout hardware_output=false",
+                        f"SpringVR receive timeout/unavailable: {exc} "
+                        "hardware_output=false",
+                        file=sys.stderr,
+                    )
+                    return 1
+                except OSError as exc:
+                    print(
+                        f"SpringVR UDP receive failed: {exc} hardware_output=false",
                         file=sys.stderr,
                     )
                     return 1

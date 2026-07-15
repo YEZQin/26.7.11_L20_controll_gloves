@@ -298,3 +298,33 @@ def test_springvr_listen_errors_always_state_hardware_boundary(
     assert main(["springvr-listen", "--count", "1"]) == 1
     error = capsys.readouterr().err
     assert "hardware_output=false" in error
+
+
+@pytest.mark.parametrize("failure", ["bind", "blocking", "receive"])
+def test_springvr_listen_socket_errors_are_uniformly_fail_safe(
+    monkeypatch, capsys, failure: str
+) -> None:
+    class Receiver:
+        address = ("0.0.0.0", 7655)
+
+        def __init__(self, *_args):
+            if failure == "bind":
+                raise OSError("bind failed")
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+        def receive_once(self, *, timeout=None):
+            if failure == "blocking":
+                raise BlockingIOError("temporarily unavailable")
+            raise OSError("receive failed")
+
+    monkeypatch.setattr(cli, "SpringVrUdpReceiver", Receiver)
+
+    assert main(["springvr-listen", "--count", "1"]) == 1
+    error = capsys.readouterr().err.lower()
+    assert failure in error or "temporarily unavailable" in error
+    assert "hardware_output=false" in error
