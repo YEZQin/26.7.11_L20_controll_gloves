@@ -129,6 +129,50 @@ def test_missing_process_launches_only_verified_exe_with_argument_list_and_cwd(
     assert popen_calls == [([str(exe)], {"cwd": str(exe.parent)})]
 
 
+def test_tasklist_oserror_never_launches_miiglove(tmp_path: Path) -> None:
+    manifest = _write_sdk(tmp_path)
+
+    def run(args: list[str], **_kwargs: object) -> SimpleNamespace:
+        if args[0].casefold().endswith("powershell.exe"):
+            return _completed('{"devices":[],"libusb0":"Stopped"}')
+        raise OSError("tasklist unavailable")
+
+    popen_calls: list[object] = []
+    result = MiigloveLauncher(
+        tmp_path,
+        manifest_path=manifest,
+        run=run,
+        popen=lambda *args, **kwargs: popen_calls.append((args, kwargs)),
+    ).check_and_launch()
+
+    assert not result.launched
+    assert popen_calls == []
+    assert "process check unavailable: tasklist unavailable" in result.message
+
+
+def test_tasklist_nonzero_exit_never_launches_and_reports_failure(
+    tmp_path: Path,
+) -> None:
+    manifest = _write_sdk(tmp_path)
+
+    def run(args: list[str], **_kwargs: object) -> SimpleNamespace:
+        if args[0].casefold().endswith("powershell.exe"):
+            return _completed('{"devices":[],"libusb0":"Stopped"}')
+        return SimpleNamespace(stdout="", stderr="Access denied", returncode=5)
+
+    popen_calls: list[object] = []
+    result = MiigloveLauncher(
+        tmp_path,
+        manifest_path=manifest,
+        run=run,
+        popen=lambda *args, **kwargs: popen_calls.append((args, kwargs)),
+    ).check_and_launch()
+
+    assert not result.launched
+    assert popen_calls == []
+    assert "process check failed: Access denied" in result.message
+
+
 def test_changed_executable_is_never_launched(tmp_path: Path) -> None:
     manifest = _write_sdk(tmp_path)
     exe = tmp_path / Path(MIIGLOVE_RELATIVE_PATH)

@@ -249,7 +249,7 @@ class MiigloveLauncher:
             messages.append(process_error)
 
         launched = False
-        if sdk_ok and not running:
+        if sdk_ok and not running and not process_error:
             exe = (self.sdk_root / Path(MIIGLOVE_RELATIVE_PATH)).resolve()
             try:
                 self._popen([str(exe)], cwd=str(exe.parent))
