@@ -1,8 +1,10 @@
 # 官方 L20 遥操与传感 GUI（新分支）
 
-本分支新增 `l20_official` 平台：使用官方 L20 URDF/MJCF、SDK 20 槽协议、MuJoCo 模型窗口、五页 Qt 控制站、五指 `12×6` 触觉图、原始轨迹、UDP 数据手套、摄像头遥操和可选 ROS2 输入。旧的 `l20_sim` 代码与命令完整保留。
+本分支新增 `l20_official` 平台：使用官方 L20 URDF/MJCF、SDK 20 槽协议、MuJoCo 模型窗口、六页 Qt 控制站、五指 `12×6` 触觉图、原始轨迹、UDP 数据手套、摄像头遥操和可选 ROS2 输入。旧的 `l20_sim` 代码与命令完整保留。
 
 摄像头 + MediaPipe + dex-retargeting 使用方法见 [L20 摄像头遥操使用说明](docs/camera-dex-retargeting-usage.md)。
+
+> **SpringVR 数据手套入口：** [SpringVR 数据手套驱动 L20 仿真操作手册](docs/springvr-glove-teleop-usage.md)。支持一键启动并检查 Miiglove、48 个四元数与七项完整性反馈、张开 → 握拳 → 侧摆校准；**SIMULATION ONLY / HARDWARE OUTPUT DISABLED**。
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\setup_windows.ps1

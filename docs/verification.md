@@ -1,5 +1,26 @@
 # L20 MuJoCo 平台验证记录
 
+## 2026-07-15 SpringVR 数据手套仿真遥操
+
+操作与实机待验收清单见 [SpringVR 数据手套驱动 L20 仿真操作手册](springvr-glove-teleop-usage.md)。本次文档与软件验收使用以下精确命令：
+
+```powershell
+.\.venv\Scripts\python.exe -m l20_official --help
+.\.venv\Scripts\python.exe -m l20_official springvr-check --help
+.\.venv\Scripts\python.exe -m l20_official springvr-listen --help
+
+$env:QT_QPA_PLATFORM='offscreen'
+.\.venv\Scripts\python.exe -m pytest tests\official\test_springvr_protocol.py tests\official\test_springvr_health.py tests\official\test_springvr_calibration.py tests\official\test_springvr_launcher.py tests\official\test_springvr_runtime.py tests\official\test_dashboard_qt.py tests\official\test_cli_official.py -q
+.\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe -m l20_official validate --hand both
+git diff --check
+git status --short
+```
+
+`springvr-check` 可能启动真实 Miiglove，因此未把它作为无硬件自动验收命令执行；`springvr-listen` 也未绑定真实 UDP 端口。当前交付只能依据构造帧和自动测试确认协议与软件链路。USB 接收器、在线帧、真实动作、断流 150 ms 和恢复不自动 ARM 必须按手册在硬件接入后验证；未观察到有效在线帧不得声称硬件验收通过。
+
+平台保持 **SIMULATION ONLY / HARDWARE OUTPUT DISABLED**。`validate --hand both` 的左右手结果必须包含 `hardware_output=false`，SpringVR CLI 正常与错误输出也明确保留此边界。
+
 ## 2026-07-12 官方遥操与传感 GUI 增量验证
 
 - 分支：`codex/official-l20-teleop-sensors`；旧 `src/l20_sim` 未修改。
