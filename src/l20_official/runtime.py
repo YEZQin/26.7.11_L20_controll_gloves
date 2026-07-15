@@ -9,6 +9,7 @@ import multiprocessing
 import os
 from queue import Empty, Full
 import socket
+import sys
 import time
 from typing import Any, Callable
 from pathlib import Path
@@ -846,12 +847,18 @@ class OfficialRuntime:
         frames = 0
         final_time = 0.0
         last_decision = self.arbiter.tick(0.0)
-        self._start_springvr()
-        self._start_dashboard()
-        self._start_camera()
-        if self.config.input == "glove":
-            self.glove_receiver = UdpGloveReceiver(self.config.glove_host, self.config.glove_port)
+        camera_exitcode: int | None = None
+        camera_alive = False
+        exitcode: int | None = None
+        alive = False
         try:
+            self._start_springvr()
+            self._start_dashboard()
+            self._start_camera()
+            if self.config.input == "glove":
+                self.glove_receiver = UdpGloveReceiver(
+                    self.config.glove_host, self.config.glove_port
+                )
             self.backend.load()
             while max_frames is None or frames < max_frames:
                 if self.dashboard_process is not None and not self.dashboard_process.is_alive():
@@ -924,19 +931,42 @@ class OfficialRuntime:
                 if self.config.real_time:
                     time.sleep(self.backend.time_step)
         finally:
-            if self.glove_receiver is not None:
-                self.glove_receiver.close()
-            if self.springvr_receiver is not None:
-                self.springvr_receiver.close()
-            camera_exitcode, camera_alive = self._shutdown_camera()
-            self.backend.shutdown()
-            exitcode, alive = self._shutdown_dashboard()
+            primary_exception_active = sys.exc_info()[0] is not None
+            cleanup_errors: list[BaseException] = []
+
+            def cleanup(action: Callable[[], object]) -> object | None:
+                try:
+                    return action()
+                except BaseException as exc:
+                    cleanup_errors.append(exc)
+                    return None
+
+            def close_resource(attribute: str) -> None:
+                resource = getattr(self, attribute)
+                if resource is None:
+                    return
+                try:
+                    resource.close()
+                finally:
+                    setattr(self, attribute, None)
+
+            cleanup(lambda: close_resource("glove_receiver"))
+            cleanup(lambda: close_resource("springvr_receiver"))
+            camera_result = cleanup(self._shutdown_camera)
+            if isinstance(camera_result, tuple) and len(camera_result) == 2:
+                camera_exitcode, camera_alive = camera_result
+            cleanup(self.backend.shutdown)
+            dashboard_result = cleanup(self._shutdown_dashboard)
+            if isinstance(dashboard_result, tuple) and len(dashboard_result) == 2:
+                exitcode, alive = dashboard_result
             for channel in (
                 self.queues.snapshots, self.queues.events, self.queues.control,
                 self.queues.camera, self.camera_queue,
             ):
-                channel.close()
-                channel.cancel_join_thread()
+                cleanup(channel.close)
+                cleanup(channel.cancel_join_thread)
+            if cleanup_errors and not primary_exception_active:
+                raise cleanup_errors[0]
         return RuntimeResult(
             frames, final_time, self.mapper.profile, False, self.backend.backend_name,
             exitcode, alive, last_decision.command, last_decision.hold,

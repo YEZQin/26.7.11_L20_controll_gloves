@@ -1239,3 +1239,120 @@ def test_stale_transition_discards_partial_calibration_samples(monkeypatch) -> N
     runtime._poll_springvr(now=0.24, wall_now=1.23)
 
     assert captures == [(CalibrationStage.OPEN, 30)]
+
+
+def test_dashboard_start_failure_closes_bound_springvr_receiver() -> None:
+    receiver = FakeReceiver()
+    backend = RecordingBackend()
+    runtime = OfficialRuntime(
+        RuntimeConfig(input="springvr", springvr_launch=False),
+        springvr_receiver=receiver,
+        backend=backend,  # type: ignore[arg-type]
+    )
+
+    def fail_dashboard() -> None:
+        raise RuntimeError("dashboard startup failed")
+
+    runtime._start_dashboard = fail_dashboard  # type: ignore[method-assign]
+    with pytest.raises(RuntimeError, match="dashboard startup failed"):
+        runtime.run(max_frames=1)
+
+    assert receiver.closed
+    assert runtime.springvr_receiver is None
+
+
+def test_backend_load_failure_closes_springvr_receiver() -> None:
+    class LoadFailureBackend(RecordingBackend):
+        def load(self) -> None:
+            raise RuntimeError("backend load failed")
+
+    receiver = FakeReceiver()
+    runtime = OfficialRuntime(
+        RuntimeConfig(input="springvr", springvr_launch=False),
+        springvr_receiver=receiver,
+        backend=LoadFailureBackend(),  # type: ignore[arg-type]
+    )
+
+    with pytest.raises(RuntimeError, match="backend load failed"):
+        runtime.run(max_frames=1)
+
+    assert receiver.closed
+    assert runtime.springvr_receiver is None
+
+
+def test_cleanup_failures_do_not_mask_primary_error_or_stop_later_cleanup() -> None:
+    calls: list[str] = []
+
+    class LoadFailureBackend(RecordingBackend):
+        def load(self) -> None:
+            raise RuntimeError("primary startup failure")
+
+        def shutdown(self) -> None:
+            calls.append("backend.shutdown")
+
+    class CloseFailureReceiver(FakeReceiver):
+        def close(self) -> None:
+            calls.append("receiver.close")
+            self.closed = True
+            raise OSError("receiver cleanup failed")
+
+    class CleanupQueue:
+        def __init__(self, name: str, *, fail_close: bool = False) -> None:
+            self.name = name
+            self.fail_close = fail_close
+
+        def close(self) -> None:
+            calls.append(f"{self.name}.close")
+            if self.fail_close:
+                raise OSError(f"{self.name} close failed")
+
+        def cancel_join_thread(self) -> None:
+            calls.append(f"{self.name}.cancel")
+
+    runtime = OfficialRuntime(
+        RuntimeConfig(input="springvr", springvr_launch=False),
+        springvr_receiver=CloseFailureReceiver(),
+        backend=LoadFailureBackend(),  # type: ignore[arg-type]
+    )
+    queues = [CleanupQueue(f"queue{index}", fail_close=index == 0) for index in range(5)]
+    runtime.queues = RuntimeQueues(queues[0], queues[1], queues[2], queues[3])
+    runtime.camera_queue = queues[4]
+    runtime._shutdown_camera = lambda: calls.append("camera.shutdown") or (None, False)  # type: ignore[method-assign]
+    runtime._shutdown_dashboard = lambda: calls.append("dashboard.shutdown") or (None, False)  # type: ignore[method-assign]
+
+    with pytest.raises(RuntimeError, match="primary startup failure"):
+        runtime.run(max_frames=1)
+
+    assert runtime.springvr_receiver is None
+    assert calls[:4] == [
+        "receiver.close", "camera.shutdown", "backend.shutdown", "dashboard.shutdown"
+    ]
+    for index in range(5):
+        assert f"queue{index}.close" in calls
+        assert f"queue{index}.cancel" in calls
+
+
+def test_first_cleanup_error_is_raised_after_successful_run_cleanup_finishes() -> None:
+    calls: list[str] = []
+
+    class CloseFailureReceiver(FakeReceiver):
+        def close(self) -> None:
+            self.closed = True
+            raise OSError("first cleanup failure")
+
+    class TrackingBackend(RecordingBackend):
+        def shutdown(self) -> None:
+            calls.append("backend.shutdown")
+
+    runtime = OfficialRuntime(
+        RuntimeConfig(input="springvr", springvr_launch=False),
+        springvr_receiver=CloseFailureReceiver(),
+        backend=TrackingBackend(),  # type: ignore[arg-type]
+    )
+    runtime._shutdown_dashboard = lambda: calls.append("dashboard.shutdown") or (None, False)  # type: ignore[method-assign]
+
+    with pytest.raises(OSError, match="first cleanup failure"):
+        runtime.run(max_frames=1)
+
+    assert runtime.springvr_receiver is None
+    assert calls == ["backend.shutdown", "dashboard.shutdown"]
