@@ -257,6 +257,8 @@ class SpringVrCalibrationSession:
         self._official_open = self._preset(presets, "张开")
         self._official_fist = self._preset(presets, "握拳")
         self._frames: dict[CalibrationStage, tuple[SpringVrFrame, ...]] = {}
+        self._sample_device_id: int | None = None
+        self._sample_coordinate_space: str | None = None
 
     @staticmethod
     def _preset(presets: Mapping[str, Sequence[Real]], name: str) -> tuple[float, ...]:
@@ -283,6 +285,7 @@ class SpringVrCalibrationSession:
             raise ValueError(f"{stage.value} calibration requires at least {MINIMUM_FRAMES} frames")
         if any(len(frame.rotations) != 48 for frame in captured):
             raise ValueError("calibration frames must contain 48 rotations")
+        self._validate_sample_identity(captured)
         if stage is CalibrationStage.OPEN:
             self._validate_stability(stage, captured)
         elif stage is CalibrationStage.FIST:
@@ -294,6 +297,21 @@ class SpringVrCalibrationSession:
             self._require(CalibrationStage.FIST)
             self._side_axes(captured)
         self._frames[stage] = captured
+
+    def _validate_sample_identity(self, frames: Sequence[SpringVrFrame]) -> None:
+        device_id = self._sample_device_id if self._sample_device_id is not None else frames[0].device_id
+        coordinate_space = (
+            self._sample_coordinate_space
+            if self._sample_coordinate_space is not None
+            else frames[0].coordinate_space
+        )
+        if any(frame.device_id != device_id for frame in frames):
+            raise ValueError("calibration frame device_id does not match session samples")
+        if any(frame.coordinate_space != coordinate_space for frame in frames):
+            raise ValueError("calibration frame coordinate_space does not match session samples")
+        if self._sample_device_id is None:
+            self._sample_device_id = device_id
+            self._sample_coordinate_space = coordinate_space
 
     def _require(self, stage: CalibrationStage) -> tuple[SpringVrFrame, ...]:
         try:
@@ -366,6 +384,10 @@ class SpringVrCalibrationSession:
             raise ValueError("coordinate_space must be local or world")
         if not isinstance(sdk_fingerprint, str) or not sdk_fingerprint:
             raise ValueError("sdk_fingerprint must be a non-empty string")
+        if device_id != self._sample_device_id:
+            raise ValueError("finish device_id does not match captured samples")
+        if coordinate_space != self._sample_coordinate_space:
+            raise ValueError("finish coordinate_space does not match captured samples")
 
         open_rotations = self._open_rotations()
         flex_axes = self._flex_axes()

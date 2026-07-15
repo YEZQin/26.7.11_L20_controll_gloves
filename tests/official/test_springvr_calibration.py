@@ -37,16 +37,22 @@ def _rotation_vector(x: float, y: float, z: float) -> tuple[float, float, float,
     return IDENTITY if angle == 0.0 else _axis_angle((x, y, z), angle)
 
 
-def _frame(rotations: dict[int, tuple[float, float, float, float]] | None = None, *, counter: int = 0) -> SpringVrFrame:
+def _frame(
+    rotations: dict[int, tuple[float, float, float, float]] | None = None,
+    *,
+    counter: int = 0,
+    device_id: int = 2,
+    coordinate_space: str = "local",
+) -> SpringVrFrame:
     values = [IDENTITY] * 48
     for bone, rotation in (rotations or {}).items():
         values[bone] = rotation
     return SpringVrFrame(
         received_at=counter / 90.0,
-        device_id=2,
+        device_id=device_id,
         id_quantity=1,
         command=0,
-        coordinate_space="local",
+        coordinate_space=coordinate_space,
         positions=((0.0, 0.0, 0.0),) * 8,
         blendshapes=(0.0,) * 53,
         rotations=tuple(values),
@@ -136,6 +142,103 @@ def test_session_rejects_insufficient_flex_and_thumb_opposition_spans(presets: d
     ]
     with pytest.raises(ValueError, match="thumb opposition/slot10 span insufficient"):
         session.capture(CalibrationStage.SIDE, one_dimensional_thumb)
+
+
+def test_flex_span_accepts_015_rad_boundary_and_rejects_0149(presets: dict[str, list[float]]) -> None:
+    session = SpringVrCalibrationSession("right", presets)
+    session.capture(CalibrationStage.OPEN, _open_frames())
+    session.capture(CalibrationStage.FIST, _fist_frames(angle=0.15))
+
+    below_boundary = SpringVrCalibrationSession("right", presets)
+    below_boundary.capture(CalibrationStage.OPEN, _open_frames())
+    with pytest.raises(ValueError, match="flex span.*0.15"):
+        below_boundary.capture(CalibrationStage.FIST, _fist_frames(angle=0.149))
+
+
+def test_side_endpoints_use_robust_percentiles_instead_of_single_frame_extremes(
+    presets: dict[str, list[float]],
+) -> None:
+    baseline = _calibration(presets)
+    outlier_frames = _side_frames()
+    outlier_frames[0] = replace(
+        outlier_frames[0],
+        rotations=tuple(
+            _rotation_vector(0.0, 2.0, 0.0) if bone == 21 else rotation
+            for bone, rotation in enumerate(outlier_frames[0].rotations)
+        ),
+    )
+    session = SpringVrCalibrationSession("right", presets)
+    session.capture(CalibrationStage.OPEN, _open_frames())
+    session.capture(CalibrationStage.FIST, _fist_frames())
+    session.capture(CalibrationStage.SIDE, outlier_frames)
+    with_outlier = session.finish(device_id=2, coordinate_space="local", sdk_fingerprint="abc")
+
+    baseline_slot6 = next(channel for channel in baseline.channels if channel.slot == 6)
+    outlier_slot6 = next(channel for channel in with_outlier.channels if channel.slot == 6)
+    assert outlier_slot6.maximum < 0.3
+    assert outlier_slot6.maximum == pytest.approx(baseline_slot6.maximum, abs=0.02)
+
+
+@pytest.mark.parametrize(
+    ("bone", "rotation", "expected_slot"),
+    [
+        (18, _rotation_vector(0.0, -0.15, 0.0), 5),
+        (18, _rotation_vector(0.0, 0.0, -0.10), 10),
+        (21, _rotation_vector(0.0, -0.10, 0.0), 6),
+        (24, _rotation_vector(0.0, -0.10, 0.0), 7),
+        (27, _rotation_vector(0.0, -0.10, 0.0), 8),
+        (30, _rotation_vector(0.0, -0.10, 0.0), 9),
+    ],
+)
+def test_side_principal_axes_drive_only_their_corresponding_slots(
+    presets: dict[str, list[float]],
+    bone: int,
+    rotation: tuple[float, float, float, float],
+    expected_slot: int,
+) -> None:
+    retargeter = SpringVrRetargeter(_calibration(presets))
+    neutral = retargeter.map(_frame())
+    moved = retargeter.map(_frame({bone: rotation}))
+    side_slots = (5, 6, 7, 8, 9, 10)
+    changed = {
+        slot
+        for slot in side_slots
+        if not math.isclose(moved.values[slot], neutral.values[slot], abs_tol=1e-9)
+    }
+    assert changed == {expected_slot}
+
+
+@pytest.mark.parametrize(
+    ("frames", "match"),
+    [
+        ([replace(frame, device_id=3) for frame in _fist_frames()], "device_id"),
+        ([replace(frame, coordinate_space="world") for frame in _fist_frames()], "coordinate_space"),
+    ],
+)
+def test_capture_rejects_sample_identity_mismatch_without_recording_stage(
+    presets: dict[str, list[float]], frames: list[SpringVrFrame], match: str
+) -> None:
+    session = SpringVrCalibrationSession("right", presets)
+    session.capture(CalibrationStage.OPEN, _open_frames())
+    with pytest.raises(ValueError, match=match):
+        session.capture(CalibrationStage.FIST, frames)
+    with pytest.raises(ValueError, match="fist calibration must be captured first"):
+        session.capture(CalibrationStage.SIDE, _side_frames())
+
+
+@pytest.mark.parametrize(
+    ("device_id", "coordinate_space", "match"),
+    [(3, "local", "device_id"), (2, "world", "coordinate_space")],
+)
+def test_finish_rejects_identity_different_from_captured_samples(
+    presets: dict[str, list[float]], device_id: int, coordinate_space: str, match: str
+) -> None:
+    session = SpringVrCalibrationSession("right", presets)
+    session.capture(CalibrationStage.OPEN, _open_frames())
+    session.capture(CalibrationStage.FIST, _fist_frames())
+    session.capture(CalibrationStage.SIDE, _side_frames())
+    with pytest.raises(ValueError, match=match):
+        session.finish(device_id=device_id, coordinate_space=coordinate_space, sdk_fingerprint="abc")
 
 
 def test_staged_calibration_maps_open_fist_side_channels_and_round_trips(
