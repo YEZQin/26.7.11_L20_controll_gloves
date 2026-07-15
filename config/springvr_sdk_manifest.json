@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "files": {
+    "README.md": {
+      "size": 13138,
+      "sha256": "1A0FA33ADD4C93452A36F695EF8A5262CA9E1584E5F07D25879F63D06C1001BC"
+    },
+    "SpringVR_SDK_20221116_Unity2021.3.13.unitypackage": {
+      "size": 13990076,
+      "sha256": "E79B1AA21F5DD2129FA6F13E03641D037B49FCAB1CA487F67152BB5BCDD550D6"
+    },
+    "Miiglove.2022.11.10/Miiglove/Miiglove.2022.11.10.exe": {
+      "size": 653824,
+      "sha256": "C08868E9BDECABAE0C25B6DEEF3D4252D49D39C73AB82376935FC7DB672E0725"
+    },
+    "Miiglove.2022.11.10/Miiglove/Miiglove.2022.11.10_Data/Plugins/x86_64/SpringVR_Comm.dll": {
+      "size": 214528,
+      "sha256": "A79400806FCA421B0D9C7F3F0ECF4DDAEC83A377F151D728041DDE2564395D98"
+    }
+  }
+}
