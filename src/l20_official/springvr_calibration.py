@@ -249,6 +249,12 @@ def _percentile_span(values: Sequence[float]) -> tuple[float, float]:
     return float(low), float(high)
 
 
+def _span_is_insufficient(span: float) -> bool:
+    return span < MINIMUM_SPAN and not math.isclose(
+        span, MINIMUM_SPAN, rel_tol=0.0, abs_tol=1e-12
+    )
+
+
 class SpringVrCalibrationSession:
     def __init__(self, hand: str, presets: Mapping[str, Sequence[Real]]) -> None:
         if hand not in {"left", "right"}:
@@ -285,7 +291,7 @@ class SpringVrCalibrationSession:
             raise ValueError(f"{stage.value} calibration requires at least {MINIMUM_FRAMES} frames")
         if any(len(frame.rotations) != 48 for frame in captured):
             raise ValueError("calibration frames must contain 48 rotations")
-        self._validate_sample_identity(captured)
+        sample_device_id, sample_coordinate_space = self._validate_sample_identity(captured)
         if stage is CalibrationStage.OPEN:
             self._validate_stability(stage, captured)
         elif stage is CalibrationStage.FIST:
@@ -296,9 +302,12 @@ class SpringVrCalibrationSession:
             self._require(CalibrationStage.OPEN)
             self._require(CalibrationStage.FIST)
             self._side_axes(captured)
+        if self._sample_device_id is None:
+            self._sample_device_id = sample_device_id
+            self._sample_coordinate_space = sample_coordinate_space
         self._frames[stage] = captured
 
-    def _validate_sample_identity(self, frames: Sequence[SpringVrFrame]) -> None:
+    def _validate_sample_identity(self, frames: Sequence[SpringVrFrame]) -> tuple[int, str]:
         device_id = self._sample_device_id if self._sample_device_id is not None else frames[0].device_id
         coordinate_space = (
             self._sample_coordinate_space
@@ -309,9 +318,7 @@ class SpringVrCalibrationSession:
             raise ValueError("calibration frame device_id does not match session samples")
         if any(frame.coordinate_space != coordinate_space for frame in frames):
             raise ValueError("calibration frame coordinate_space does not match session samples")
-        if self._sample_device_id is None:
-            self._sample_device_id = device_id
-            self._sample_coordinate_space = coordinate_space
+        return device_id, coordinate_space
 
     def _require(self, stage: CalibrationStage) -> tuple[SpringVrFrame, ...]:
         try:
@@ -341,7 +348,7 @@ class SpringVrCalibrationSession:
             vectors = [relative_rotation_vector(open_rotations[bone], frame.rotations[bone]) for frame in fist_frames]
             median = tuple(float(value) for value in np.median(np.asarray(vectors), axis=0))
             span = math.sqrt(sum(value * value for value in median))
-            if span < MINIMUM_SPAN:
+            if _span_is_insufficient(span):
                 raise ValueError(f"bone {bone} flex span {span:.3f} is below 0.15 rad")
             axes[bone] = (tuple(value / span for value in median), span)
         return axes
@@ -367,7 +374,7 @@ class SpringVrCalibrationSession:
             for component in range(count):
                 axis = _normalize_vector(eigenvectors[:, ordered[component]], "side axis")
                 low, high = _percentile_span([_projection(sample, axis) for sample in residuals])
-                if high - low < MINIMUM_SPAN:
+                if _span_is_insufficient(high - low):
                     if finger == 0 and component == 1:
                         raise ValueError("thumb opposition/slot10 span insufficient")
                     raise ValueError(f"bone {bone} side span insufficient")

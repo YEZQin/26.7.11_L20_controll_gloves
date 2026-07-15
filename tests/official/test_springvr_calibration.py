@@ -5,6 +5,7 @@ import json
 import math
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from l20_official.springvr_calibration import (
@@ -85,6 +86,48 @@ def _side_frames(count: int = 60) -> list[SpringVrFrame]:
         rotations[18] = _rotation_vector(0.0, primary, opposition)
         frames.append(_frame(rotations, counter=index))
     return frames
+
+
+def _side_frames_with_known_signals(
+    *,
+    ordinary: np.ndarray | None = None,
+    opposition: np.ndarray | None = None,
+) -> list[SpringVrFrame]:
+    if ordinary is None and opposition is None:
+        raise ValueError("at least one known side signal is required")
+    if ordinary is not None:
+        count = len(ordinary)
+    else:
+        assert opposition is not None
+        count = len(opposition)
+    if ordinary is not None and opposition is not None and len(ordinary) != len(opposition):
+        raise ValueError("known side signals must have equal lengths")
+    frames = _side_frames(count)
+    thumb_primary: np.ndarray | None = None
+    if opposition is not None:
+        centered_opposition = opposition - np.mean(opposition)
+        seed = np.cos(2.0 * math.pi * np.arange(count) / count)
+        seed -= np.mean(seed)
+        seed -= (
+            np.dot(seed, centered_opposition)
+            / np.dot(centered_opposition, centered_opposition)
+            * centered_opposition
+        )
+        thumb_primary = 0.8 * seed / np.max(np.abs(seed))
+    result = []
+    for index, frame in enumerate(frames):
+        rotations = list(frame.rotations)
+        if ordinary is not None:
+            rotations[21] = _rotation_vector(0.0, float(ordinary[index]), 0.0)
+        if opposition is not None:
+            assert thumb_primary is not None
+            rotations[18] = _rotation_vector(
+                0.0,
+                float(thumb_primary[index]),
+                float(opposition[index]),
+            )
+        result.append(replace(frame, rotations=tuple(rotations)))
+    return result
 
 
 def _calibration(presets: dict[str, list[float]]) -> SpringVrCalibration:
@@ -179,6 +222,65 @@ def test_side_endpoints_use_robust_percentiles_instead_of_single_frame_extremes(
     assert outlier_slot6.maximum == pytest.approx(baseline_slot6.maximum, abs=0.02)
 
 
+@pytest.mark.parametrize(("span", "accepted"), [(0.15, True), (0.149, False)])
+def test_ordinary_side_span_boundary(
+    presets: dict[str, list[float]], span: float, accepted: bool
+) -> None:
+    endpoint = span / 1.8
+    signal = np.linspace(-endpoint, endpoint, 60)
+    session = SpringVrCalibrationSession("right", presets)
+    session.capture(CalibrationStage.OPEN, _open_frames())
+    session.capture(CalibrationStage.FIST, _fist_frames())
+    if accepted:
+        session.capture(CalibrationStage.SIDE, _side_frames_with_known_signals(ordinary=signal))
+    else:
+        with pytest.raises(ValueError, match="bone 21 side span insufficient"):
+            session.capture(CalibrationStage.SIDE, _side_frames_with_known_signals(ordinary=signal))
+
+
+@pytest.mark.parametrize(("span", "accepted"), [(0.15, True), (0.149, False)])
+def test_thumb_opposition_span_boundary(
+    presets: dict[str, list[float]], span: float, accepted: bool
+) -> None:
+    endpoint = span / 1.8
+    signal = np.linspace(-endpoint, endpoint, 60)
+    session = SpringVrCalibrationSession("right", presets)
+    session.capture(CalibrationStage.OPEN, _open_frames())
+    session.capture(CalibrationStage.FIST, _fist_frames())
+    if accepted:
+        session.capture(CalibrationStage.SIDE, _side_frames_with_known_signals(opposition=signal))
+    else:
+        with pytest.raises(ValueError, match="thumb opposition/slot10 span insufficient"):
+            session.capture(CalibrationStage.SIDE, _side_frames_with_known_signals(opposition=signal))
+
+
+def test_side_channel_endpoints_equal_independent_5th_and_95th_quantiles(
+    presets: dict[str, list[float]],
+) -> None:
+    ordinary = np.linspace(-0.24, 0.31, 60)
+    ordinary[0], ordinary[-1] = -1.0, 1.1
+    opposition = np.linspace(-0.18, 0.22, 60)
+    opposition[0], opposition[-1] = -0.7, 0.8
+    session = SpringVrCalibrationSession("right", presets)
+    session.capture(CalibrationStage.OPEN, _open_frames())
+    session.capture(CalibrationStage.FIST, _fist_frames())
+    session.capture(
+        CalibrationStage.SIDE,
+        _side_frames_with_known_signals(ordinary=ordinary, opposition=opposition),
+    )
+    calibration = session.finish(device_id=2, coordinate_space="local", sdk_fingerprint="abc")
+    slot6 = next(channel for channel in calibration.channels if channel.slot == 6)
+    slot10 = next(channel for channel in calibration.channels if channel.slot == 10)
+
+    for channel, known in ((slot6, ordinary), (slot10, opposition)):
+        expected_low, expected_high = np.quantile(known, (0.05, 0.95))
+        ten, ninety = np.quantile(known, (0.10, 0.90))
+        assert channel.minimum == pytest.approx(expected_low, abs=1e-9)
+        assert channel.maximum == pytest.approx(expected_high, abs=1e-9)
+        assert not math.isclose(channel.minimum, float(ten), abs_tol=1e-3)
+        assert not math.isclose(channel.maximum, float(ninety), abs_tol=1e-3)
+
+
 @pytest.mark.parametrize(
     ("bone", "rotation", "expected_slot"),
     [
@@ -224,6 +326,37 @@ def test_capture_rejects_sample_identity_mismatch_without_recording_stage(
         session.capture(CalibrationStage.FIST, frames)
     with pytest.raises(ValueError, match="fist calibration must be captured first"):
         session.capture(CalibrationStage.SIDE, _side_frames())
+
+
+def test_first_out_of_order_capture_does_not_bind_sample_identity(
+    presets: dict[str, list[float]],
+) -> None:
+    session = SpringVrCalibrationSession("right", presets)
+    with pytest.raises(ValueError, match="open calibration must be captured first"):
+        session.capture(CalibrationStage.FIST, _fist_frames())
+    replacement_open = [
+        replace(frame, device_id=3, coordinate_space="world") for frame in _open_frames()
+    ]
+    session.capture(CalibrationStage.OPEN, replacement_open)
+
+
+def test_first_unstable_open_does_not_bind_sample_identity(
+    presets: dict[str, list[float]],
+) -> None:
+    session = SpringVrCalibrationSession("right", presets)
+    unstable = [
+        _frame(
+            {bone: _axis_angle((1.0, 0.0, 0.0), 0.06 * (-1) ** index) for bone in FINGER_BONES},
+            counter=index,
+        )
+        for index in range(30)
+    ]
+    with pytest.raises(ValueError, match="open.*unstable"):
+        session.capture(CalibrationStage.OPEN, unstable)
+    replacement_open = [
+        replace(frame, device_id=3, coordinate_space="world") for frame in _open_frames()
+    ]
+    session.capture(CalibrationStage.OPEN, replacement_open)
 
 
 @pytest.mark.parametrize(
