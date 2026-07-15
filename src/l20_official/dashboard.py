@@ -443,7 +443,8 @@ class ControlStationWindow(QtWidgets.QMainWindow):
         self.springvr_connection_status.setText(
             f"SDK: {passed(preflight.sdk_ok)} | USB: {passed(preflight.usb_ok)} | "
             f"Miiglove: {passed(preflight.miiglove_running or preflight.launched)} | "
-            f"UDP: {passed(preflight.udp_bound)} | 驱动: {preflight.driver or '--'}"
+            f"本地监听: {'已绑定' if preflight.udp_bound else '未绑定'} | "
+            f"驱动: {preflight.driver or '--'}"
         )
         self.springvr_sdk_status.setText(
             f"SDK 指纹: {preflight.sdk_fingerprint or '--'}"
@@ -464,7 +465,8 @@ class ControlStationWindow(QtWidgets.QMainWindow):
         if frame is None:
             self.springvr_protocol_status.setText(
                 f"等待有效帧 | device=-- | hand={self.reducer.state.hand} | "
-                "command=-- | coordinate=--"
+                "command=-- | coordinate=-- | 请在 Miiglove 的“设置 → UDP”中开启输出，"
+                "并匹配端口：SDK=7652、CUSTOM=7654、广播=7655"
             )
         else:
             self.springvr_protocol_status.setText(
@@ -544,7 +546,7 @@ class ControlStationWindow(QtWidgets.QMainWindow):
             "sdk": "SDK 文件",
             "usb": "USB 接收器",
             "miiglove": "Miiglove",
-            "udp": "UDP",
+            "udp": "本地监听",
             "protocol": "协议帧",
             "calibration": "校准",
             "motion": "骨节活动",

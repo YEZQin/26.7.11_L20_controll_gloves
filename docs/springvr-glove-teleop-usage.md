@@ -20,7 +20,7 @@ SpringVR 数据手套 → SpringVR USB 接收器 → Miiglove → UDP 1093 字�
 - Windows 主机、已配置的项目 `.venv` 和可运行的 L20 MuJoCo 仿真。
 - SpringVR USB 接收器与手套已通电、配对，Windows 中 `VID_7651&PID_7651` 设备和 `libusb0` 驱动可用。
 - 厂商 SDK 保持在仓库外。平台会按清单核验 README、UnityPackage、Miiglove EXE 和通信 DLL 的大小及 SHA-256；文件缺失或被替换时 SDK 完整性不通过。
-- 默认 UDP 监听地址为 `0.0.0.0:7655`，该端口必须未被其他程序占用。同一端口上不要同时运行 GUI 和 `springvr-listen`。
+- 默认 UDP 监听地址为 `0.0.0.0:7652`，对应 Miiglove 的 **SDK** 输出。该端口必须未被其他程序占用；同一端口上不要同时运行 GUI 和 `springvr-listen`。CUSTOM 和广播模式分别使用 7654、7655，只有明确选择这些模式时才覆盖默认端口。
 
 SDK 根目录按以下优先级解析，前者覆盖后者：
 
@@ -42,7 +42,7 @@ $env:SPRINGVR_SDK_ROOT = 'D:\yezq\Spring_SDK'
 cd D:\yezq\26.7.11_L20_controll
 .\.venv\Scripts\python.exe -m l20_official gui --hand right --input springvr `
   --springvr-sdk-root 'D:\yezq\Spring_SDK' `
-  --springvr-host 0.0.0.0 --springvr-port 7655
+  --springvr-host 0.0.0.0 --springvr-port 7652
 ```
 
 左手、固定设备 ID 2、指定校准文件：
@@ -59,11 +59,11 @@ cd D:\yezq\26.7.11_L20_controll
 
 1. 打开控制站的“数据手套”页签，点击“启动并检查 Miiglove”。一键启动流程会核验 SDK 清单、只读检查 USB/驱动、复用已有 Miiglove 进程或启动可见窗口，并尝试绑定配置的 UDP 端口。
    每次点击都会先立即 DISARM 并进入 HOLD；无论预检成功或失败，后续有效帧都不会自动恢复武装，必须在七项门禁重新通过后由用户再次显式 ARM。
-2. 平台不会操纵 Miiglove 的设置。请用户在 Miiglove 中手动打开 **“设置 → UDP”**，启用广播，把目标端口设为 GUI 的监听端口，并明确选择 `local` 或 `world` 坐标系。
+2. 平台不会操纵 Miiglove 的设置。请用户在 Miiglove 中手动打开 **“设置 → UDP”**，开启 **SDK** 输出，将“本地端 IP”和“远程端 SDK IP”设为运行 L20 的本机 IPv4，并明确选择 `local` 或 `world` 坐标系。SDK 固定对应 7652；若改用 CUSTOM/广播，L20 端口必须同步改成 7654/7655。
 3. 返回“数据手套”页签。若只需重试端口绑定，点击“重新检查 UDP”。该操作会安全关闭旧 receiver、清除旧帧和会话确认，再以 Windows 独占端口语义重新绑定；成功后先显示“等待有效姿态帧”，不会用旧数据虚报协议通过。
 4. 等待“原始姿态”出现递增的 `counter`、非零 FPS、合理的 `age`，并确认 `device`、`hand`、`command=0` 和 `coordinate` 与当前配置一致。
 
-“UDP: 通过”只表示平台成功绑定本地端口，不代表已经收到广播；“协议帧”通过、计数器持续递增和 48 行四元数持续更新才证明数据已到达。Miiglove 坐标系一旦选定，校准与后续运行必须保持一致。
+“本地监听: 已绑定”只表示平台成功绑定本地端口，不代表 Miiglove 已经发包；“协议帧”通过、计数器持续递增和 48 行四元数持续更新才证明数据已到达。Miiglove 坐标系一旦选定，校准与后续运行必须保持一致。旧版 Miiglove 重启后可能需要数秒重新连接手套，先等待约 10 秒再判定超时。
 
 ## 5. 引导式校准：张开 → 握拳 → 侧摆
 
@@ -102,7 +102,7 @@ cd D:\yezq\26.7.11_L20_controll
 
 ### 7.1 连接与原始姿态
 
-- SDK、USB、Miiglove、UDP 和驱动状态，以及由四个关键 SDK 文件生成的 fingerprint。
+- SDK、USB、Miiglove、本地监听和驱动状态，以及由四个关键 SDK 文件生成的 fingerprint。
 - 48 行四元数表：骨骼索引、官方骨骼名、归一化后的 `x/y/z/w`、归一化前的真实输入模长和健康状态；控制计算继续使用归一化四元数，选中手的掌部及 15 个骨节会高亮。
 - `device`：当前设备 ID；`hand`：运行时选择的左右手；`command`：普通姿态必须为 0；`coordinate`：Miiglove 的 `local`/`world` 标志；`counter`：厂商帧计数器。
 - `FPS`：最近 1 秒有效帧数；`age`：最近有效帧年龄；`总帧/有效/拒绝/丢帧/乱序/四元数错误`：累计流统计。丢帧由计数器间隙推算，倒退或重复计数器计入乱序和拒绝；协议层四元数非有限、零模长或模长越界会单独累计为“四元数错误”。
@@ -122,7 +122,7 @@ cd D:\yezq\26.7.11_L20_controll
 | SDK 文件 | 四个关键文件大小和 SHA-256 与清单一致 | SDK 根目录、文件是否缺失或被替换 |
 | USB 接收器 | Windows 检出 `VID_7651&PID_7651` 且状态正常 | 接收器、电源、PnP 状态、`libusb0` 驱动 |
 | Miiglove | 已发现运行进程或本次成功启动 | EXE 完整性、进程启动错误 |
-| UDP | 本地监听端口绑定成功 | 端口占用、host/port 参数 |
+| 本地监听 | 本地监听端口绑定成功 | 端口占用、host/port 参数 |
 | 协议帧 | 已收到新鲜、有效的普通姿态帧 | Miiglove“设置 → UDP”、目标端口、帧错误 |
 | 校准 | 当前身份对应的三阶段校准已完成/加载 | 校准顺序、文件、手别、坐标系、fingerprint |
 | 骨节活动 | 选中手掌和 15 个骨节相对会话参考姿态均累计移动至少 0.02 rad，并连续 3 个有效帧保持超过阈值 | 佩戴、错手、静止骨节、单帧尖峰或传感器异常 |
@@ -143,7 +143,7 @@ cd D:\yezq\26.7.11_L20_controll
 
 ```powershell
 .\.venv\Scripts\python.exe -m l20_official springvr-check `
-  --sdk-root 'D:\yezq\Spring_SDK' --host 0.0.0.0 --port 7655
+  --sdk-root 'D:\yezq\Spring_SDK' --host 0.0.0.0 --port 7652
 $LASTEXITCODE
 ```
 
@@ -151,7 +151,7 @@ $LASTEXITCODE
 
 ```powershell
 .\.venv\Scripts\python.exe -m l20_official springvr-check `
-  --sdk-root 'D:\yezq\Spring_SDK' --host 0.0.0.0 --port 7655 --launch
+  --sdk-root 'D:\yezq\Spring_SDK' --host 0.0.0.0 --port 7652 --launch
 ```
 
 所有必要项通过时退出码为 0，否则为 1。输出包含 `sdk_ok`、`usb_ok`、`miiglove_running`、`launched`、`udp_bound`、驱动、SDK fingerprint、消息及 `hardware_output=false`。
@@ -162,7 +162,7 @@ $LASTEXITCODE
 
 ```powershell
 .\.venv\Scripts\python.exe -m l20_official springvr-listen `
-  --host 0.0.0.0 --port 7655 --count 100 --timeout 1.0
+  --host 0.0.0.0 --port 7652 --count 100 --timeout 1.0
 $LASTEXITCODE
 ```
 
@@ -170,13 +170,14 @@ $LASTEXITCODE
 
 ## 9. 故障排查与重校准条件
 
-### 端口占用或 UDP 未通过
+### 端口占用或没有 UDP 姿态帧
 
 ```powershell
-Get-NetUDPEndpoint -LocalPort 7655 -ErrorAction SilentlyContinue
+Get-NetUDPEndpoint -ErrorAction SilentlyContinue |
+  Where-Object { $_.LocalPort -ge 7652 -and $_.LocalPort -le 7655 }
 ```
 
-关闭占用者，或同时修改 Miiglove 目标端口与平台的 `--springvr-port`。不要让 GUI、`springvr-check` 和 `springvr-listen` 同时绑定同一端口。绑定通过但没有数据时，检查 Miiglove **“设置 → UDP”** 是否启用、目标 IP/端口是否正确，以及 Windows 防火墙；以 `counter` 和“协议帧”状态判断是否真正收到数据。
+关闭占用者，或同时修改 Miiglove 输出模式与平台的 `--springvr-port`。不要让 GUI、`springvr-check` 和 `springvr-listen` 同时绑定同一端口。绑定通过但没有数据时，先检查 Miiglove **“设置 → UDP”** 的 SDK 开关、本地/远程 IP 和 7652 端口；再检查防火墙。以递增的 `counter` 和“协议帧”状态判断是否真正收到数据，不要把“本地监听已绑定”当成发包成功。
 
 ### 错手、错设备或非普通帧
 

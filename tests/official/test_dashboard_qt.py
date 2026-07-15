@@ -170,7 +170,12 @@ def test_springvr_feedback_updates_all_metrics_quaternions_and_integrity() -> No
 
     assert all(
         term in window.springvr_connection_status.text()
-        for term in ("SDK: 通过", "USB: 通过", "Miiglove: 通过", "UDP: 通过")
+        for term in (
+            "SDK: 通过",
+            "USB: 通过",
+            "Miiglove: 通过",
+            "本地监听: 已绑定",
+        )
     )
     assert "abc123" in window.springvr_sdk_status.text()
     assert all(
@@ -272,6 +277,10 @@ def test_springvr_feedback_handles_no_frame_unknown_age_and_empty_q16() -> None:
 
     assert "-- ms" in window.springvr_stream_status.text()
     assert "等待有效帧" in window.springvr_protocol_status.text()
+    assert "设置 → UDP" in window.springvr_protocol_status.text()
+    assert "SDK=7652" in window.springvr_protocol_status.text()
+    assert "CUSTOM=7654" in window.springvr_protocol_status.text()
+    assert "广播=7655" in window.springvr_protocol_status.text()
     assert window.springvr_table.item(0, 2).text() == "--"
     assert "--" in window.springvr_target_q16_status.text()
     assert "0/1" in window.springvr_integrity_status.text()

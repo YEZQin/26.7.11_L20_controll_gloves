@@ -3,6 +3,7 @@ from __future__ import annotations
 import socket
 import sys
 import time
+from typing import Callable
 
 from .springvr_protocol import SpringVrFrame, decode_springvr_datagram
 
@@ -18,10 +19,12 @@ class SpringVrUdpReceiver:
     def __init__(
         self,
         host: str = "0.0.0.0",
-        port: int = 7655,
+        port: int = 7652,
         *,
         socket_factory=socket.socket,
+        clock: Callable[[], float] = time.perf_counter,
     ) -> None:
+        self._clock = clock
         self.socket = socket_factory(socket.AF_INET, socket.SOCK_DGRAM)
         try:
             configure_udp_exclusivity(self.socket)
@@ -38,7 +41,7 @@ class SpringVrUdpReceiver:
     def receive_once(self, *, timeout: float | None = None) -> SpringVrFrame:
         self.socket.settimeout(timeout)
         payload, _sender = self.socket.recvfrom(2048)
-        return decode_springvr_datagram(payload, received_at=time.monotonic())
+        return decode_springvr_datagram(payload, received_at=self._clock())
 
     def close(self) -> None:
         self.socket.close()

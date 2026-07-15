@@ -61,7 +61,7 @@ class RuntimeConfig:
     camera_auto_arm: bool = False
     springvr_sdk_root: Path | None = None
     springvr_host: str = "0.0.0.0"
-    springvr_port: int = 7655
+    springvr_port: int = 7652
     springvr_device_id: int | None = None
     springvr_launch: bool = True
     springvr_calibration_path: Path | None = None
@@ -157,6 +157,7 @@ class OfficialRuntime:
         springvr_receiver: SpringVrUdpReceiver | None = None,
         springvr_launcher: MiigloveLauncher | None = None,
         springvr_receiver_factory: Callable[[str, int], SpringVrUdpReceiver] = SpringVrUdpReceiver,
+        springvr_clock: Callable[[], float] = time.perf_counter,
     ) -> None:
         self.config = config
         self.dashboard_target = dashboard_target
@@ -202,6 +203,7 @@ class OfficialRuntime:
         self.last_tactile: TactileFrame | None = None
         self.springvr_receiver = springvr_receiver
         self._springvr_receiver_factory = springvr_receiver_factory
+        self._springvr_clock = springvr_clock
         self.springvr_launcher = springvr_launcher
         self.springvr_health = SpringVrIntegrityMonitor(config.hand)
         self.springvr_preflight = SpringVrPreflight(
@@ -874,7 +876,7 @@ class OfficialRuntime:
                 self._drain_manual(now)
                 self._poll_glove(now)
                 if self.config.input == "springvr":
-                    self._poll_springvr(now, wall_now=time.monotonic())
+                    self._poll_springvr(now, wall_now=self._springvr_clock())
                 self._poll_replay(now)
                 self._poll_camera(now)
                 last_decision = self.arbiter.tick(now)
@@ -920,7 +922,7 @@ class OfficialRuntime:
                         estopped=last_decision.estopped,
                         input_mode=last_decision.mode.value,
                         springvr=(
-                            self._springvr_feedback(wall_now=time.monotonic())
+                            self._springvr_feedback(wall_now=self._springvr_clock())
                             if self.config.input == "springvr"
                             else None
                         ),

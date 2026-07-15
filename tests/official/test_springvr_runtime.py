@@ -51,7 +51,7 @@ class FakeReceiver:
     def __init__(self, frames: list[SpringVrFrame] | None = None) -> None:
         self.frames = list(frames or [])
         self.closed = False
-        self.address = ("0.0.0.0", 7655)
+        self.address = ("0.0.0.0", 7652)
 
     def receive_once(self, *, timeout: float | None = None) -> SpringVrFrame:
         assert timeout == 0.0
@@ -171,7 +171,7 @@ def _moving_selected_rotations(angle: float) -> tuple[tuple[float, float, float,
 def test_springvr_config_defaults_are_official_udp_defaults() -> None:
     config = RuntimeConfig(hand="right", input="springvr")
 
-    assert (config.springvr_host, config.springvr_port) == ("0.0.0.0", 7655)
+    assert (config.springvr_host, config.springvr_port) == ("0.0.0.0", 7652)
     assert config.springvr_launch
     assert config.springvr_device_id is None
     assert config.springvr_sdk_root is None
@@ -254,6 +254,34 @@ def test_full_runtime_holds_backend_and_never_commands_before_springvr_arm(
     assert backend.holds == 1
     assert backend.commands == []
     assert result.final_command == runtime.safe_command
+
+
+def test_full_runtime_uses_same_high_resolution_clock_for_receive_age(
+    monkeypatch,
+) -> None:
+    clock_values = iter((10.0, 10.001))
+    snapshots: list[RuntimeSnapshot] = []
+    monkeypatch.setattr(
+        runtime_module,
+        "_publish_latest",
+        lambda _channel, value: snapshots.append(value),
+    )
+    runtime = OfficialRuntime(
+        RuntimeConfig(
+            input="springvr",
+            springvr_launch=False,
+            springvr_device_id=2,
+        ),
+        backend=RecordingBackend(),  # type: ignore[arg-type]
+        springvr_receiver=FakeReceiver([_frame(received_at=10.0)]),
+        springvr_clock=lambda: next(clock_values),
+    )
+
+    runtime.run(max_frames=1)
+    snapshot = snapshots[-1]
+
+    assert snapshot.springvr is not None
+    assert snapshot.springvr.health.frame_age_ms == pytest.approx(1.0)
 
 
 def test_runtime_rejects_single_frame_angular_spike_without_changing_target_and_recovers(
@@ -409,6 +437,7 @@ def test_springvr_actions_are_drained_before_safety_conversion() -> None:
         RuntimeConfig(input="springvr", springvr_launch=False),
         springvr_receiver=FakeReceiver(),
         springvr_launcher=launcher,
+        springvr_receiver_factory=lambda _host, _port: FakeReceiver(),
     )
     runtime.queues = _queues()
     runtime.queues.events.put(SpringVrAction.LAUNCH_CHECK)
@@ -484,7 +513,7 @@ def test_one_click_launch_check_retries_udp_binding_with_injected_factory() -> N
     runtime._handle_springvr_action(SpringVrAction.LAUNCH_CHECK)
 
     assert launcher.calls == 1
-    assert factory_calls == [("0.0.0.0", 7655)]
+    assert factory_calls == [("0.0.0.0", 7652)]
     assert runtime.springvr_receiver is receiver
     assert runtime.springvr_preflight.udp_bound
 
@@ -968,7 +997,7 @@ def test_udp_receive_oserror_closes_old_receiver_and_check_rebinds() -> None:
 
     runtime._handle_springvr_action(SpringVrAction.CHECK_UDP)
 
-    assert calls == [("0.0.0.0", 7655)]
+    assert calls == [("0.0.0.0", 7652)]
     assert runtime.springvr_receiver is replacement
     assert runtime.springvr_preflight.udp_bound
     assert "port failed" not in runtime.springvr_preflight.message
@@ -998,7 +1027,7 @@ def test_check_udp_always_closes_clears_and_rebinds_existing_receiver() -> None:
     runtime._handle_springvr_action(SpringVrAction.CHECK_UDP)
 
     assert old.closed and runtime.springvr_receiver is replacement
-    assert calls == [("0.0.0.0", 7655)]
+    assert calls == [("0.0.0.0", 7652)]
     assert runtime.springvr_preflight.udp_bound
     assert not runtime.arbiter.armed and runtime.arbiter.hold
     assert runtime.springvr_frame is None

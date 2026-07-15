@@ -83,7 +83,7 @@ def parser() -> argparse.ArgumentParser:
     gui.add_argument("--camera-auto-arm", action=argparse.BooleanOptionalAction, default=None)
     gui.add_argument("--springvr-sdk-root", type=Path)
     gui.add_argument("--springvr-host", default="0.0.0.0")
-    gui.add_argument("--springvr-port", type=int, default=7655)
+    gui.add_argument("--springvr-port", type=int, default=7652)
     gui.add_argument("--springvr-device-id", type=int)
     gui.add_argument("--springvr-launch", action=argparse.BooleanOptionalAction, default=None)
     gui.add_argument("--springvr-calibration-path", type=Path)
@@ -93,7 +93,7 @@ def parser() -> argparse.ArgumentParser:
     )
     springvr_check.add_argument("--sdk-root", type=Path)
     springvr_check.add_argument("--host", default="0.0.0.0")
-    springvr_check.add_argument("--port", type=int, default=7655)
+    springvr_check.add_argument("--port", type=int, default=7652)
     springvr_check.add_argument(
         "--launch", action="store_true",
         help="显式启动已校验的 Miiglove；默认仅执行只读检查",
@@ -103,7 +103,7 @@ def parser() -> argparse.ArgumentParser:
         "springvr-listen", help="仅监听并校验 Miiglove SpringVR UDP 二进制帧"
     )
     springvr_listen.add_argument("--host", default="0.0.0.0")
-    springvr_listen.add_argument("--port", type=int, default=7655)
+    springvr_listen.add_argument("--port", type=int, default=7652)
     springvr_listen.add_argument("--count", type=_non_negative, default=0)
     springvr_listen.add_argument("--timeout", type=float, default=None)
 

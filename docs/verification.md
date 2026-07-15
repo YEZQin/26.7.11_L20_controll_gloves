@@ -17,7 +17,13 @@ git diff --check
 git status --short
 ```
 
-`springvr-check` 默认是只读检查；只有显式 `springvr-check --launch` 才可能启动真实 Miiglove，因此未执行该启动形式。`springvr-listen` 也未绑定真实 UDP 端口。当前交付只能依据注入式 socket/进程检查、构造帧和自动测试确认协议与软件链路。USB 接收器、在线帧、真实动作、断流 150 ms 和恢复不自动 ARM 必须按手册在硬件接入后验证；未观察到有效在线帧不得声称硬件验收通过。
+2026-07-15 实机复验时，Miiglove 已能显示手套关节点，但 PlayerPrefs 中 SDK/MAYA/CUSTOM 三个 UDP 输出均为关闭状态，原 GUI 又默认监听广播端口 7655，因此只出现“本地端口绑定成功”而没有姿态帧。备份用户配置后开启 Miiglove SDK 输出，并把本地端与远程 SDK IP 设置为本机 `192.168.1.4`；Miiglove 重连后在 SDK 端口 7652 收到真实 `device=1`、`coordinate=local` 姿态流。
+
+现场执行 `springvr-listen --count 100 --timeout 1.0`，计数器从 228662 连续增长到 228761，100 帧全部通过且退出码为 0。随后启动左手 L20 GUI，观察到约 330–400 FPS、正数 `age`（约 5–8 ms）、48 个四元数持续刷新，SDK/USB/Miiglove/本地监听/协议帧五项通过。现场同时暴露并修复 Windows `time.monotonic()` 仅 15.625 ms 分辨率导致高速连续帧时间戳相同，以及接收器/看门狗时基不一致导致负 `age` 的问题。张开 → 握拳 → 侧摆校准、骨节活动确认和显式 ARM 必须由佩戴者配合完成；未完成这三步前保持 HOLD，不能声称动作映射验收完成。
+
+修复后的 SpringVR 专项测试为 164 项通过；全项目测试为 386 项通过。现场继续活动手套后完整性达到 6/7，仅校准项未完成。
+
+`springvr-check` 默认仍是只读检查；只有显式 `springvr-check --launch` 才可能启动真实 Miiglove。命令行与 GUI 的默认 SpringVR 端口已改为 SDK 模式 7652，CUSTOM/广播仍可显式使用 7654/7655。
 
 平台保持 **SIMULATION ONLY / HARDWARE OUTPUT DISABLED**。`validate --hand both` 的左右手结果必须包含 `hardware_output=false`，SpringVR CLI 正常与错误输出也明确保留此边界。
 

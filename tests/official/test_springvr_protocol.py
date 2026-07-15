@@ -63,6 +63,35 @@ def test_udp_receiver_returns_a_decoded_frame() -> None:
     assert frame.counter == 19
 
 
+def test_udp_receiver_uses_injected_high_resolution_receive_clock() -> None:
+    class FakeSocket:
+        def setsockopt(self, *_args) -> None:
+            pass
+
+        def bind(self, address) -> None:
+            self.address = address
+
+        def settimeout(self, _timeout) -> None:
+            pass
+
+        def recvfrom(self, _size):
+            return make_springvr_packet(counter=20), ("192.168.1.4", 7651)
+
+        def close(self) -> None:
+            pass
+
+    receiver = SpringVrUdpReceiver(
+        "0.0.0.0",
+        7652,
+        socket_factory=lambda *_args: FakeSocket(),
+        clock=lambda: 123.456789,
+    )
+
+    frame = receiver.receive_once(timeout=0.0)
+
+    assert frame.received_at == 123.456789
+
+
 @pytest.mark.parametrize("flag", [2, 255])
 def test_decoder_rejects_unknown_coordinate_space_flags(flag: int) -> None:
     packet = bytearray(make_springvr_packet())

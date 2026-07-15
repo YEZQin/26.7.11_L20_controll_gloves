@@ -257,7 +257,7 @@ def test_springvr_listen_parses_one_injected_packet(monkeypatch, capsys) -> None
 
     class Receiver:
         def __init__(self, host, port):
-            assert (host, port) == ("0.0.0.0", 7655)
+            assert (host, port) == ("0.0.0.0", 7652)
             self.address = (host, port)
 
         def __enter__(self):
@@ -283,7 +283,7 @@ def test_springvr_listen_parses_one_injected_packet(monkeypatch, capsys) -> None
 
 def test_springvr_listen_returns_nonzero_on_timeout(monkeypatch, capsys) -> None:
     class Receiver:
-        address = ("0.0.0.0", 7655)
+        address = ("0.0.0.0", 7652)
 
         def __init__(self, *_args):
             pass
@@ -322,7 +322,7 @@ def test_springvr_listen_errors_always_state_hardware_boundary(
     )
 
     class Receiver:
-        address = ("0.0.0.0", 7655)
+        address = ("0.0.0.0", 7652)
 
         def __init__(self, *_args):
             pass
@@ -350,7 +350,7 @@ def test_springvr_listen_socket_errors_are_uniformly_fail_safe(
     monkeypatch, capsys, failure: str
 ) -> None:
     class Receiver:
-        address = ("0.0.0.0", 7655)
+        address = ("0.0.0.0", 7652)
 
         def __init__(self, *_args):
             if failure == "bind":
