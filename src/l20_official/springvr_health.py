@@ -95,9 +95,11 @@ class SpringVrIntegrityMonitor:
             if self._last_received_at is None
             else (now - self._last_received_at) * 1000.0
         )
-        stale = (
-            self._last_received_at is None
-            or now - self._last_received_at >= self._stale_after
+        frame_age = (
+            None if self._last_received_at is None else now - self._last_received_at
+        )
+        stale = frame_age is None or frame_age >= self._stale_after or math.isclose(
+            frame_age, self._stale_after, rel_tol=1e-12, abs_tol=1e-12
         )
         complete = all(
             self._motion_ranges[index] >= self._motion_threshold

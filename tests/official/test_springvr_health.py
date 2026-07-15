@@ -26,6 +26,12 @@ def test_health_rejects_out_of_order_and_marks_stale_at_150_ms() -> None:
     assert monitor.snapshot(1.151).out_of_order == 1
 
 
+def test_health_marks_stale_at_exact_float_150_ms_boundary() -> None:
+    monitor = SpringVrIntegrityMonitor("right", stale_after=0.15)
+    assert monitor.accept(frame(10, 1.0))
+    assert monitor.snapshot(1.15).stale
+
+
 def test_every_selected_bone_must_move_for_integrity() -> None:
     monitor = SpringVrIntegrityMonitor("right", motion_threshold=0.02)
     monitor.accept(frame(1, 1.0))
