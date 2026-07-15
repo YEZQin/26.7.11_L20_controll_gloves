@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 import json
+import math
 import multiprocessing
 import os
 from queue import Empty, Full
@@ -37,6 +38,7 @@ from .tactile import ContactSample, SimulatedTactileSource, TactileFrame, Tactil
 
 
 SPRINGVR_AUTO_DEVICE_CONFIRMATION_FRAMES = 3
+SPRINGVR_AUTO_DEVICE_MAX_GAP_SECONDS = 0.150
 
 
 @dataclass(frozen=True, slots=True)
@@ -218,6 +220,7 @@ class OfficialRuntime:
         self._springvr_device_candidate: tuple[int, str] | None = None
         self._springvr_device_candidate_count = 0
         self._springvr_device_candidate_counter: int | None = None
+        self._springvr_device_candidate_received_at: float | None = None
         self._springvr_was_stale = False
         self._springvr_last_wall_now = 0.0
         self._springvr_source_sequence = 0
@@ -371,6 +374,7 @@ class OfficialRuntime:
             self._springvr_device_candidate = None
             self._springvr_device_candidate_count = 0
             self._springvr_device_candidate_counter = None
+            self._springvr_device_candidate_received_at = None
             self.springvr_preflight = replace(
                 self.springvr_preflight,
                 udp_bound=False,
@@ -609,7 +613,15 @@ class OfficialRuntime:
                 except (BlockingIOError, TimeoutError, socket.timeout):
                     break
                 except ValueError as exc:
-                    self.springvr_health.reject(str(exc))
+                    reason = str(exc)
+                    self.springvr_health.reject(
+                        reason,
+                        category=(
+                            "quaternion"
+                            if "quaternion" in reason.casefold()
+                            else "protocol"
+                        ),
+                    )
                     continue
                 except OSError as exc:
                     message = f"SpringVR UDP receive failed: {exc}"
@@ -631,6 +643,7 @@ class OfficialRuntime:
                 if expected_device is None:
                     candidate = (frame.device_id, frame.coordinate_space)
                     previous_counter = self._springvr_device_candidate_counter
+                    previous_received_at = self._springvr_device_candidate_received_at
                     counter_delta = (
                         0
                         if previous_counter is None
@@ -639,12 +652,28 @@ class OfficialRuntime:
                     counter_advances = previous_counter is None or (
                         1 <= counter_delta <= 0x7FFFFFFF
                     )
-                    if candidate != self._springvr_device_candidate or not counter_advances:
+                    time_advances = previous_received_at is None or (
+                        frame.received_at > previous_received_at
+                        and frame.received_at - previous_received_at
+                        < SPRINGVR_AUTO_DEVICE_MAX_GAP_SECONDS
+                        and not math.isclose(
+                            frame.received_at - previous_received_at,
+                            SPRINGVR_AUTO_DEVICE_MAX_GAP_SECONDS,
+                            rel_tol=1e-12,
+                            abs_tol=1e-12,
+                        )
+                    )
+                    if (
+                        candidate != self._springvr_device_candidate
+                        or not counter_advances
+                        or not time_advances
+                    ):
                         self._springvr_device_candidate = candidate
                         self._springvr_device_candidate_count = 1
                     else:
                         self._springvr_device_candidate_count += 1
                     self._springvr_device_candidate_counter = frame.counter
+                    self._springvr_device_candidate_received_at = frame.received_at
                     if (
                         self._springvr_device_candidate_count
                         < SPRINGVR_AUTO_DEVICE_CONFIRMATION_FRAMES
@@ -655,6 +684,7 @@ class OfficialRuntime:
                     self._springvr_device_candidate = None
                     self._springvr_device_candidate_count = 0
                     self._springvr_device_candidate_counter = None
+                    self._springvr_device_candidate_received_at = None
                     calibration_error = self._load_springvr_calibration(frame=frame)
                     if calibration_error:
                         self.springvr_health.reject(calibration_error)

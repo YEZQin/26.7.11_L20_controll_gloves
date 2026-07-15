@@ -61,6 +61,27 @@ def test_springvr_requires_explicit_arm_and_starts_in_hold() -> None:
     assert arbiter.tick(0.03).command == command(20)
 
 
+@pytest.mark.parametrize(
+    "mode", [ControlMode.GLOVE, ControlMode.CAMERA, ControlMode.ROS2, ControlMode.SPRINGVR]
+)
+def test_resume_cannot_clear_hold_for_an_unarmed_watchdog_mode(mode: ControlMode) -> None:
+    arbiter = ControlArbiter(command(255))
+    arbiter.select_mode(mode, now=0.0)
+    arbiter.handle(SafetyEvent.DISARM, now=0.01)
+    arbiter.handle(SafetyEvent.RESUME, now=0.02)
+    decision = arbiter.tick(0.02)
+    assert decision.hold and not decision.armed
+
+
+def test_resume_still_clears_hold_after_watchdog_mode_is_armed() -> None:
+    arbiter = ControlArbiter(command(255))
+    arbiter.select_mode(ControlMode.SPRINGVR, now=0.0)
+    arbiter.arm(now=0.01)
+    arbiter.handle(SafetyEvent.HOLD, now=0.02)
+    arbiter.handle(SafetyEvent.RESUME, now=0.03)
+    assert not arbiter.tick(0.03).hold
+
+
 def test_estop_has_priority_and_requires_explicit_reset() -> None:
     arbiter = ControlArbiter(command(255))
     arbiter.select_mode(ControlMode.GLOVE, now=1.0)

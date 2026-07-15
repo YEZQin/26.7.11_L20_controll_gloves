@@ -455,7 +455,8 @@ class ControlStationWindow(QtWidgets.QMainWindow):
         self.springvr_stream_status.setText(
             f"{health.fps:.1f} FPS | age={age} ms | 总帧={health.total} | "
             f"有效={health.valid} | 拒绝={health.rejected} | 丢帧={health.dropped} | "
-            f"乱序={health.out_of_order} | stale={'是' if health.stale else '否'} | "
+            f"乱序={health.out_of_order} | 四元数错误={health.quaternion_errors} | "
+            f"stale={'是' if health.stale else '否'} | "
             f"错误={health.last_error or '--'}"
         )
 
@@ -499,7 +500,12 @@ class ControlStationWindow(QtWidgets.QMainWindow):
                         if row < len(health.motion_ranges)
                         else 0.0
                     )
-                    activity = "活动已验证" if health.complete else "活动待验证"
+                    bone_confirmed = (
+                        health.motion_confirmed[row]
+                        if row < len(health.motion_confirmed)
+                        else health.complete
+                    )
+                    activity = "活动已验证" if bone_confirmed else "活动待验证"
                     status = f"{status} / {activity} Δ={motion:.4f}"
             for column, value in enumerate(values, start=2):
                 self.springvr_table.item(row, column).setText(value)

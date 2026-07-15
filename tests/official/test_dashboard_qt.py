@@ -202,6 +202,30 @@ def test_springvr_feedback_updates_all_metrics_quaternions_and_integrity() -> No
     application.processEvents()
 
 
+def test_springvr_table_uses_per_bone_motion_confirmation_and_shows_quaternion_errors() -> None:
+    application = app()
+    window = ControlStationWindow(
+        queues(), DashboardState.initial("right", input_mode="springvr")
+    )
+    feedback = springvr_feedback(complete=False)
+    confirmed = [False] * 48
+    confirmed[13] = True
+    feedback = replace(
+        feedback,
+        health=replace(
+            feedback.health,
+            quaternion_errors=3,
+            motion_confirmed=tuple(confirmed),
+        ),
+    )
+    window.update_springvr(feedback)
+    assert "四元数错误=3" in window.springvr_stream_status.text()
+    assert "活动已验证" in window.springvr_table.item(13, 7).text()
+    assert "活动待验证" in window.springvr_table.item(18, 7).text()
+    window.close()
+    application.processEvents()
+
+
 def test_springvr_mapping_feedback_shows_control_and_watchdog_state() -> None:
     application = app()
     window = ControlStationWindow(

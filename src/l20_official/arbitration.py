@@ -83,7 +83,10 @@ class ControlArbiter:
         elif event is SafetyEvent.HOLD:
             self.hold = True
         elif event is SafetyEvent.RESUME:
-            if not self.estopped:
+            if (
+                not self.estopped
+                and (self.mode not in WATCHDOG_MODES or self.armed)
+            ):
                 self.hold = False
         elif event is SafetyEvent.DISARM:
             self.armed = False

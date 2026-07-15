@@ -8,6 +8,7 @@ from .springvr_protocol import SpringVrFrame, hand_bone_indices
 
 
 MOTION_CONFIRMATION_FRAMES = 3
+MAX_SELECTED_ANGULAR_VELOCITY_RAD_S = 20.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -24,6 +25,8 @@ class SpringVrHealthSnapshot:
     last_counter: int | None
     motion_ranges: tuple[float, ...]
     last_error: str
+    quaternion_errors: int = 0
+    motion_confirmed: tuple[bool, ...] = ()
 
 
 def _angular_distance(
@@ -50,6 +53,9 @@ class SpringVrIntegrityMonitor:
         self._reference_rotations: tuple[
             tuple[float, float, float, float], ...
         ] | None = None
+        self._previous_rotations: tuple[
+            tuple[float, float, float, float], ...
+        ] | None = None
         self._motion_streaks = [0] * 48
         self._motion_confirmed = [False] * 48
         self._last_received_at: float | None = None
@@ -60,9 +66,36 @@ class SpringVrIntegrityMonitor:
         self._dropped = 0
         self._out_of_order = 0
         self._last_error = ""
+        self._quaternion_errors = 0
 
     def accept(self, frame: SpringVrFrame) -> bool:
         self._total += 1
+        if not math.isfinite(frame.received_at):
+            return self._reject_candidate("SpringVR received_at must be finite")
+        if self._last_received_at is not None:
+            if frame.received_at <= self._last_received_at:
+                return self._reject_candidate(
+                    "SpringVR received_at must be strictly increasing"
+                )
+            elapsed = frame.received_at - self._last_received_at
+            assert self._previous_rotations is not None
+            for index in self._selected_bones:
+                speed = _angular_distance(
+                    self._previous_rotations[index], frame.rotations[index]
+                ) / elapsed
+                if (
+                    speed > MAX_SELECTED_ANGULAR_VELOCITY_RAD_S
+                    and not math.isclose(
+                        speed,
+                        MAX_SELECTED_ANGULAR_VELOCITY_RAD_S,
+                        rel_tol=1e-12,
+                        abs_tol=1e-12,
+                    )
+                ):
+                    return self._reject_candidate(
+                        f"SpringVR bone {index} angular velocity {speed:.3f} rad/s "
+                        f"exceeds {MAX_SELECTED_ANGULAR_VELOCITY_RAD_S:.1f} rad/s"
+                    )
         if self._last_counter is not None:
             delta = (frame.counter - self._last_counter) & 0xFFFFFFFF
             if not 1 <= delta <= 0x7FFFFFFF:
@@ -88,6 +121,7 @@ class SpringVrIntegrityMonitor:
                     self._motion_streaks[index] = 0
 
         self._last_received_at = frame.received_at
+        self._previous_rotations = frame.rotations
         self._last_counter = frame.counter
         self._receive_times.append(frame.received_at)
         self._trim_receive_times(frame.received_at)
@@ -95,9 +129,16 @@ class SpringVrIntegrityMonitor:
         self._last_error = ""
         return True
 
-    def reject(self, reason: str) -> None:
+    def _reject_candidate(self, reason: str) -> bool:
+        self._rejected += 1
+        self._last_error = reason
+        return False
+
+    def reject(self, reason: str, *, category: str = "generic") -> None:
         self._total += 1
         self._rejected += 1
+        if category == "quaternion":
+            self._quaternion_errors += 1
         self._last_error = reason
 
     def reset_session(self) -> None:
@@ -109,6 +150,7 @@ class SpringVrIntegrityMonitor:
         """
         self._receive_times.clear()
         self._reference_rotations = None
+        self._previous_rotations = None
         self._motion_streaks = [0] * 48
         self._motion_confirmed = [False] * 48
         self._last_received_at = None
@@ -145,6 +187,8 @@ class SpringVrIntegrityMonitor:
             last_counter=self._last_counter,
             motion_ranges=tuple(self._motion_ranges),
             last_error=self._last_error,
+            quaternion_errors=self._quaternion_errors,
+            motion_confirmed=tuple(self._motion_confirmed),
         )
 
     def _trim_receive_times(self, now: float) -> None:
