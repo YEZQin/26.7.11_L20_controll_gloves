@@ -904,11 +904,14 @@ def test_guided_actions_capture_open_fist_side_and_persist_calibration(
     ):
         runtime._handle_springvr_action(action)
         receiver.frames.extend(
-            _frame(counter=value, received_at=1.0 + value / 1000.0)
+            _frame(counter=value, received_at=1.0 + value * 0.04)
             for value in range(counter, counter + count)
         )
         counter += count
-        runtime._poll_springvr(now=counter / 1000.0, wall_now=1.0 + counter / 1000.0)
+        runtime._poll_springvr(
+            now=counter / 1000.0,
+            wall_now=1.0 + (counter - 1) * 0.04,
+        )
         assert runtime.springvr_calibration_stage is None
 
     assert captures == [
@@ -928,6 +931,94 @@ def test_guided_actions_capture_open_fist_side_and_persist_calibration(
     assert len(captures) == 3
     assert len(finished) == 1
     assert target.read_bytes() == saved
+
+
+def test_guided_calibration_samples_high_rate_stream_at_human_scale(monkeypatch) -> None:
+    captures: list[tuple[CalibrationStage, tuple[SpringVrFrame, ...]]] = []
+
+    class Session:
+        def __init__(self, _hand, _presets):
+            pass
+
+        def capture(self, stage, frames):
+            captures.append((stage, tuple(frames)))
+
+    monkeypatch.setattr(runtime_module, "SpringVrCalibrationSession", Session)
+    runtime = OfficialRuntime(
+        RuntimeConfig(input="springvr", springvr_launch=False),
+        springvr_receiver=FakeReceiver(),
+    )
+    runtime._handle_springvr_action(SpringVrAction.CAPTURE_OPEN)
+
+    runtime._capture_springvr_frames(
+        [_frame(counter=index, received_at=1.0 + index / 400.0) for index in range(100)]
+    )
+
+    assert runtime.springvr_calibration_stage is CalibrationStage.OPEN
+    assert len(runtime._springvr_calibration_samples) == 8
+    assert captures == []
+
+    runtime._capture_springvr_frames(
+        [_frame(counter=index, received_at=1.0 + index / 400.0) for index in range(100, 500)]
+    )
+
+    assert runtime.springvr_calibration_stage is None
+    assert len(captures) == 1
+    stage, frames = captures[0]
+    assert stage is CalibrationStage.OPEN
+    assert len(frames) == 30
+    assert frames[-1].received_at - frames[0].received_at >= 29 / 30.0
+
+
+def test_guided_calibration_keeps_exact_30_hz_frames(monkeypatch) -> None:
+    captures: list[tuple[SpringVrFrame, ...]] = []
+
+    class Session:
+        def __init__(self, _hand, _presets):
+            pass
+
+        def capture(self, _stage, frames):
+            captures.append(tuple(frames))
+
+    monkeypatch.setattr(runtime_module, "SpringVrCalibrationSession", Session)
+    runtime = OfficialRuntime(
+        RuntimeConfig(input="springvr", springvr_launch=False),
+        springvr_receiver=FakeReceiver(),
+    )
+    runtime._handle_springvr_action(SpringVrAction.CAPTURE_OPEN)
+
+    runtime._capture_springvr_frames(
+        [_frame(counter=index, received_at=1.0 + index / 30.0) for index in range(30)]
+    )
+
+    assert len(captures) == 1
+    assert len(captures[0]) == 30
+
+
+def test_guided_calibration_does_not_alias_31_hz_to_half_rate(monkeypatch) -> None:
+    captures: list[tuple[SpringVrFrame, ...]] = []
+
+    class Session:
+        def __init__(self, _hand, _presets):
+            pass
+
+        def capture(self, _stage, frames):
+            captures.append(tuple(frames))
+
+    monkeypatch.setattr(runtime_module, "SpringVrCalibrationSession", Session)
+    runtime = OfficialRuntime(
+        RuntimeConfig(input="springvr", springvr_launch=False),
+        springvr_receiver=FakeReceiver(),
+    )
+    runtime._handle_springvr_action(SpringVrAction.CAPTURE_OPEN)
+
+    runtime._capture_springvr_frames(
+        [_frame(counter=index, received_at=1.0 + index / 31.0) for index in range(32)]
+    )
+
+    assert len(captures) == 1
+    assert len(captures[0]) == 30
+    assert captures[0][-1].received_at - captures[0][0].received_at >= 0.9
 
 
 def test_guided_calibration_rejects_out_of_order_stage() -> None:
@@ -1237,7 +1328,7 @@ def test_stale_transition_discards_partial_calibration_samples(monkeypatch) -> N
     monkeypatch.setattr(runtime_module, "SpringVrCalibrationSession", Session)
     receiver = FakeReceiver(
         [
-            _frame(counter=value, received_at=1.0 + value / 1000.0)
+            _frame(counter=value, received_at=1.0 + value * 0.04)
             for value in range(1, 21)
         ]
     )
@@ -1248,24 +1339,19 @@ def test_stale_transition_discards_partial_calibration_samples(monkeypatch) -> N
         springvr_receiver=receiver,
     )
     runtime._handle_springvr_action(SpringVrAction.CAPTURE_OPEN)
-    runtime._poll_springvr(now=0.02, wall_now=1.02)
+    runtime._poll_springvr(now=0.02, wall_now=1.8)
     assert len(runtime._springvr_calibration_samples) == 20
 
-    runtime._poll_springvr(now=0.2, wall_now=1.171)
+    runtime._poll_springvr(now=0.2, wall_now=1.951)
     assert runtime.springvr_calibration_stage is CalibrationStage.OPEN
     assert runtime._springvr_calibration_samples == []
-    receiver.frames.extend(
-        _frame(counter=value, received_at=1.18 + value / 1000.0)
-        for value in range(0, 10)
+    runtime._capture_springvr_frames(
+        [_frame(counter=value, received_at=2.0 + value * 0.04) for value in range(29)]
     )
-    runtime._poll_springvr(now=0.21, wall_now=1.19)
     assert captures == []
-    receiver.frames.extend(
-        _frame(counter=value, received_at=1.20 + value / 1000.0)
-        for value in range(10, 30)
+    runtime._capture_springvr_frames(
+        [_frame(counter=29, received_at=2.0 + 29 * 0.04)]
     )
-
-    runtime._poll_springvr(now=0.24, wall_now=1.23)
 
     assert captures == [(CalibrationStage.OPEN, 30)]
 

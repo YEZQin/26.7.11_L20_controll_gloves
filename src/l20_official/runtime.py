@@ -40,6 +40,7 @@ from .tactile import ContactSample, SimulatedTactileSource, TactileFrame, Tactil
 
 SPRINGVR_AUTO_DEVICE_CONFIRMATION_FRAMES = 3
 SPRINGVR_AUTO_DEVICE_MAX_GAP_SECONDS = 0.150
+SPRINGVR_CALIBRATION_SAMPLE_PERIOD_SECONDS = 1.0 / 30.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -217,6 +218,7 @@ class OfficialRuntime:
         self.springvr_calibration_stage: CalibrationStage | None = None
         self.springvr_calibration_session: SpringVrCalibrationSession | None = None
         self._springvr_calibration_samples: list[SpringVrFrame] = []
+        self._springvr_calibration_next_sample_at: float | None = None
         self._springvr_captured_stages: set[CalibrationStage] = set()
         self._springvr_active_device_id = config.springvr_device_id
         self._springvr_active_coordinate_space: str | None = None
@@ -373,6 +375,7 @@ class OfficialRuntime:
             self.springvr_command = self.safe_command
             self.springvr_health.reset_session()
             self._springvr_calibration_samples = []
+            self._springvr_calibration_next_sample_at = None
             self._springvr_active_device_id = self.config.springvr_device_id
             self._springvr_active_coordinate_space = None
             self._springvr_device_candidate = None
@@ -404,6 +407,7 @@ class OfficialRuntime:
                 return
             self.springvr_calibration_stage = CalibrationStage.OPEN
             self._springvr_calibration_samples = []
+            self._springvr_calibration_next_sample_at = None
         elif selected is SpringVrAction.CAPTURE_FIST:
             self._handle_safety_event(SafetyEvent.DISARM, now=now)
             if CalibrationStage.OPEN not in self._springvr_captured_stages:
@@ -414,6 +418,7 @@ class OfficialRuntime:
                 return
             self.springvr_calibration_stage = CalibrationStage.FIST
             self._springvr_calibration_samples = []
+            self._springvr_calibration_next_sample_at = None
         elif selected is SpringVrAction.CAPTURE_SIDE:
             self._handle_safety_event(SafetyEvent.DISARM, now=now)
             if CalibrationStage.FIST not in self._springvr_captured_stages:
@@ -424,18 +429,46 @@ class OfficialRuntime:
                 return
             self.springvr_calibration_stage = CalibrationStage.SIDE
             self._springvr_calibration_samples = []
+            self._springvr_calibration_next_sample_at = None
 
     def _capture_springvr_frames(self, frames: list[SpringVrFrame]) -> None:
         stage = self.springvr_calibration_stage
         session = self.springvr_calibration_session
         if stage is None or session is None or not frames:
             return
-        self._springvr_calibration_samples.extend(frames)
         required = 60 if stage is CalibrationStage.SIDE else 30
+        for frame in frames:
+            next_sample_at = self._springvr_calibration_next_sample_at
+            if next_sample_at is not None:
+                if frame.received_at < next_sample_at and not math.isclose(
+                    frame.received_at,
+                    next_sample_at,
+                    rel_tol=1e-9,
+                    abs_tol=1e-9,
+                ):
+                    continue
+            self._springvr_calibration_samples.append(frame)
+            if next_sample_at is None:
+                self._springvr_calibration_next_sample_at = (
+                    frame.received_at + SPRINGVR_CALIBRATION_SAMPLE_PERIOD_SECONDS
+                )
+            else:
+                elapsed = max(0.0, frame.received_at - next_sample_at)
+                periods = (
+                    math.floor(elapsed / SPRINGVR_CALIBRATION_SAMPLE_PERIOD_SECONDS)
+                    + 1
+                )
+                self._springvr_calibration_next_sample_at = (
+                    next_sample_at
+                    + periods * SPRINGVR_CALIBRATION_SAMPLE_PERIOD_SECONDS
+                )
+            if len(self._springvr_calibration_samples) >= required:
+                break
         if len(self._springvr_calibration_samples) < required:
             return
         samples = tuple(self._springvr_calibration_samples[:required])
         self._springvr_calibration_samples = []
+        self._springvr_calibration_next_sample_at = None
         try:
             session.capture(stage, samples)
             self._springvr_captured_stages.add(stage)
@@ -608,6 +641,7 @@ class OfficialRuntime:
             and not self._springvr_was_stale
         ):
             self._springvr_calibration_samples = []
+            self._springvr_calibration_next_sample_at = None
             self._handle_safety_event(SafetyEvent.DISARM, now=now)
             disarmed_for_stale = True
         if receiver is not None:
@@ -745,6 +779,7 @@ class OfficialRuntime:
         stale = self.springvr_health.snapshot(wall_now).stale
         if stale and not self._springvr_was_stale and not disarmed_for_stale:
             self._springvr_calibration_samples = []
+            self._springvr_calibration_next_sample_at = None
             self._handle_safety_event(SafetyEvent.DISARM, now=now)
         self._springvr_was_stale = stale
 
