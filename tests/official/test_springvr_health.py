@@ -1,0 +1,44 @@
+from l20_official.springvr_health import SpringVrIntegrityMonitor
+from l20_official.springvr_protocol import decode_springvr_datagram
+
+from .springvr_packets import make_springvr_packet
+
+
+def frame(counter: int, at: float, rotations=None):
+    return decode_springvr_datagram(
+        make_springvr_packet(counter=counter, rotations=rotations), received_at=at
+    )
+
+
+def test_health_counts_drops_and_uint32_wrap() -> None:
+    monitor = SpringVrIntegrityMonitor("right")
+    assert monitor.accept(frame(0xFFFFFFFE, 1.0))
+    assert monitor.accept(frame(1, 1.02))
+    state = monitor.snapshot(1.02)
+    assert state.dropped == 2 and state.out_of_order == 0
+
+
+def test_health_rejects_out_of_order_and_marks_stale_at_150_ms() -> None:
+    monitor = SpringVrIntegrityMonitor("right", stale_after=0.15)
+    assert monitor.accept(frame(10, 1.0))
+    assert not monitor.accept(frame(9, 1.01))
+    assert monitor.snapshot(1.151).stale
+    assert monitor.snapshot(1.151).out_of_order == 1
+
+
+def test_every_selected_bone_must_move_for_integrity() -> None:
+    monitor = SpringVrIntegrityMonitor("right", motion_threshold=0.02)
+    monitor.accept(frame(1, 1.0))
+    moving = list(((0.0, 0.0, 0.0, 1.0),) * 48)
+    for index in (13,) + tuple(range(18, 33)):
+        moving[index] = (0.05, 0.0, 0.0, 0.9987492178)
+    monitor.accept(frame(2, 1.02, tuple(moving)))
+    assert monitor.snapshot(1.02).complete
+
+
+def test_explicit_rejection_records_the_reason() -> None:
+    monitor = SpringVrIntegrityMonitor("right")
+    monitor.reject("invalid datagram")
+    state = monitor.snapshot(1.0)
+    assert (state.total, state.valid, state.rejected) == (1, 0, 1)
+    assert state.last_error == "invalid datagram"

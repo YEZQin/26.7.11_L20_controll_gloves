@@ -1,0 +1,124 @@
+from __future__ import annotations
+
+from collections import deque
+from dataclasses import dataclass
+import math
+
+from .springvr_protocol import SpringVrFrame, hand_bone_indices
+
+
+@dataclass(frozen=True, slots=True)
+class SpringVrHealthSnapshot:
+    fps: float
+    frame_age_ms: float | None
+    total: int
+    valid: int
+    rejected: int
+    dropped: int
+    out_of_order: int
+    stale: bool
+    complete: bool
+    last_counter: int | None
+    motion_ranges: tuple[float, ...]
+    last_error: str
+
+
+def _angular_distance(
+    first: tuple[float, float, float, float],
+    second: tuple[float, float, float, float],
+) -> float:
+    dot = abs(sum(a * b for a, b in zip(first, second)))
+    return 2.0 * math.acos(min(1.0, dot))
+
+
+class SpringVrIntegrityMonitor:
+    def __init__(
+        self,
+        hand: str,
+        *,
+        stale_after: float = 0.15,
+        motion_threshold: float = 0.02,
+    ) -> None:
+        self._selected_bones = hand_bone_indices(hand)
+        self._stale_after = stale_after
+        self._motion_threshold = motion_threshold
+        self._receive_times: deque[float] = deque()
+        self._motion_ranges = [0.0] * 48
+        self._previous_rotations: tuple[
+            tuple[float, float, float, float], ...
+        ] | None = None
+        self._last_received_at: float | None = None
+        self._last_counter: int | None = None
+        self._total = 0
+        self._valid = 0
+        self._rejected = 0
+        self._dropped = 0
+        self._out_of_order = 0
+        self._last_error = ""
+
+    def accept(self, frame: SpringVrFrame) -> bool:
+        self._total += 1
+        if self._last_counter is not None:
+            delta = (frame.counter - self._last_counter) & 0xFFFFFFFF
+            if not 1 <= delta <= 0x7FFFFFFF:
+                self._rejected += 1
+                self._out_of_order += 1
+                self._last_error = "SpringVR frame counter is out of order"
+                return False
+            self._dropped += delta - 1
+
+        if self._previous_rotations is not None:
+            for index, (previous, current) in enumerate(
+                zip(self._previous_rotations, frame.rotations)
+            ):
+                motion = _angular_distance(previous, current)
+                self._motion_ranges[index] = max(self._motion_ranges[index], motion)
+
+        self._previous_rotations = frame.rotations
+        self._last_received_at = frame.received_at
+        self._last_counter = frame.counter
+        self._receive_times.append(frame.received_at)
+        self._trim_receive_times(frame.received_at)
+        self._valid += 1
+        self._last_error = ""
+        return True
+
+    def reject(self, reason: str) -> None:
+        self._total += 1
+        self._rejected += 1
+        self._last_error = reason
+
+    def snapshot(self, now: float) -> SpringVrHealthSnapshot:
+        self._trim_receive_times(now)
+        frame_age_ms = (
+            None
+            if self._last_received_at is None
+            else (now - self._last_received_at) * 1000.0
+        )
+        stale = (
+            self._last_received_at is None
+            or now - self._last_received_at >= self._stale_after
+        )
+        complete = all(
+            self._motion_ranges[index] >= self._motion_threshold
+            for index in self._selected_bones
+        )
+        return SpringVrHealthSnapshot(
+            fps=float(len(self._receive_times)),
+            frame_age_ms=frame_age_ms,
+            total=self._total,
+            valid=self._valid,
+            rejected=self._rejected,
+            dropped=self._dropped,
+            out_of_order=self._out_of_order,
+            stale=stale,
+            complete=complete,
+            last_counter=self._last_counter,
+            motion_ranges=tuple(self._motion_ranges),
+            last_error=self._last_error,
+        )
+
+    def _trim_receive_times(self, now: float) -> None:
+        cutoff = now - 1.0
+        while self._receive_times and self._receive_times[0] < cutoff:
+            self._receive_times.popleft()
