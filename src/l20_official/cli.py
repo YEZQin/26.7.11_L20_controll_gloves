@@ -87,6 +87,11 @@ def parser() -> argparse.ArgumentParser:
     gui.add_argument("--springvr-device-id", type=int)
     gui.add_argument("--springvr-launch", action=argparse.BooleanOptionalAction, default=None)
     gui.add_argument("--springvr-calibration-path", type=Path)
+    gui.add_argument(
+        "--springvr-retarget",
+        choices=("direct", "calibrated"),
+        default="direct",
+    )
 
     springvr_check = commands.add_parser(
         "springvr-check", help="校验 SpringVR SDK、USB、Miiglove 与 UDP 准备状态"
@@ -319,6 +324,7 @@ def dispatch(args: argparse.Namespace) -> int:
                     else args.input == "springvr"
                 ),
                 springvr_calibration_path=args.springvr_calibration_path,
+                springvr_retarget=args.springvr_retarget,
             ),
             args.frames,
         )

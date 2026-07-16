@@ -212,6 +212,7 @@ def test_unarmed_springvr_mapping_cannot_change_arbiter_command_then_arm_allows_
     runtime = OfficialRuntime(
         RuntimeConfig(
             input="springvr", springvr_launch=False, springvr_device_id=2,
+            springvr_retarget="calibrated",
             springvr_calibration_path=path,
         ),
         springvr_receiver=receiver,
@@ -239,6 +240,7 @@ def test_full_runtime_holds_backend_and_never_commands_before_springvr_arm(
     runtime = OfficialRuntime(
         RuntimeConfig(
             input="springvr", springvr_launch=False, springvr_device_id=2,
+            springvr_retarget="calibrated",
             springvr_calibration_path=path,
         ),
         backend=backend,  # type: ignore[arg-type]
@@ -298,6 +300,7 @@ def test_runtime_rejects_single_frame_angular_spike_without_changing_target_and_
     runtime = OfficialRuntime(
         RuntimeConfig(
             input="springvr", springvr_device_id=2,
+            springvr_retarget="calibrated",
             springvr_calibration_path=path,
         ),
         springvr_receiver=receiver,
@@ -452,7 +455,11 @@ def test_springvr_actions_are_drained_before_safety_conversion() -> None:
 
 def test_snapshot_accepts_immutable_springvr_feedback_as_final_field() -> None:
     runtime = OfficialRuntime(
-        RuntimeConfig(input="springvr", springvr_launch=False),
+        RuntimeConfig(
+            input="springvr",
+            springvr_launch=False,
+            springvr_retarget="calibrated",
+        ),
         springvr_receiver=FakeReceiver([_frame()]),
     )
     runtime._poll_springvr(now=0.0, wall_now=1.0)
@@ -494,6 +501,67 @@ def test_startup_uses_injected_launcher_and_receiver_without_hardware_calls() ->
     assert runtime.springvr_preflight.udp_bound
 
 
+def test_direct_mode_maps_fixed_device_without_loading_calibration(tmp_path: Path) -> None:
+    rotations = list((IDENTITY,) * 48)
+    rotations[21] = _axis_angle_x(1.0)
+    rotations[22] = _axis_angle_x(0.8)
+    rotations[23] = _axis_angle_x(0.6)
+    runtime = OfficialRuntime(
+        RuntimeConfig(
+            hand="right",
+            input="springvr",
+            springvr_launch=False,
+            springvr_device_id=2,
+            springvr_calibration_path=tmp_path / "must-not-be-loaded.json",
+        ),
+        springvr_receiver=FakeReceiver(
+            [_frame(counter=1, rotations=tuple(rotations))]
+        ),
+    )
+    runtime.springvr_preflight = SpringVrPreflight(
+        True, True, "driver=1", True, False, True, "ok", "abc"
+    )
+
+    runtime._poll_springvr(now=0.01, wall_now=1.0)
+    feedback = runtime._springvr_feedback(wall_now=1.0)
+
+    assert runtime.springvr_calibration is None
+    assert runtime.springvr_direct_retargeter is not None
+    assert feedback.mapping_mode == "direct"
+    assert feedback.mapping_ready
+    assert feedback.command != runtime.safe_command
+    assert len(feedback.joint_metrics) == 16
+    assert tuple(name for name, _ok, _detail in feedback.integrity_checks) == (
+        "sdk",
+        "usb",
+        "miiglove",
+        "udp",
+        "protocol",
+        "mapping",
+        "joint_data",
+    )
+
+
+def test_direct_mode_can_arm_with_valid_joint_data_without_motion_gesture() -> None:
+    runtime = OfficialRuntime(
+        RuntimeConfig(
+            hand="right",
+            input="springvr",
+            springvr_launch=False,
+            springvr_device_id=2,
+        ),
+        springvr_receiver=FakeReceiver([_frame(counter=1)]),
+    )
+    runtime.springvr_preflight = SpringVrPreflight(
+        True, True, "driver=1", True, False, True, "ok", "abc"
+    )
+
+    runtime._poll_springvr(now=0.01, wall_now=1.0)
+
+    assert not runtime.springvr_health.snapshot(1.0).complete
+    assert runtime._springvr_can_arm()
+
+
 def test_one_click_launch_check_retries_udp_binding_with_injected_factory() -> None:
     preflight = SpringVrPreflight(True, True, "driver=1", True, False, False, "ok", "abc")
     launcher = FakeLauncher(preflight)
@@ -531,6 +599,7 @@ def test_startup_loads_matching_calibration_and_maps_only_then(tmp_path: Path) -
         RuntimeConfig(
             hand="right",
             input="springvr",
+            springvr_retarget="calibrated",
             springvr_device_id=2,
             springvr_calibration_path=calibration_path,
         ),
@@ -565,7 +634,9 @@ def test_first_device_frame_loads_default_device_hand_calibration(
     rotations = list((IDENTITY,) * 48)
     rotations[18] = _axis_angle_x(0.5)
     runtime = OfficialRuntime(
-        RuntimeConfig(hand="right", input="springvr"),
+        RuntimeConfig(
+            hand="right", input="springvr", springvr_retarget="calibrated"
+        ),
         springvr_receiver=FakeReceiver([
             _frame(counter=index, received_at=1.0 + index / 100.0, rotations=tuple(rotations))
             for index in range(1, 4)
@@ -730,6 +801,7 @@ def test_mismatched_calibration_identity_fails_closed(tmp_path: Path) -> None:
         RuntimeConfig(
             hand="right",
             input="springvr",
+            springvr_retarget="calibrated",
             springvr_device_id=2,
             springvr_calibration_path=calibration_path,
         ),
@@ -753,6 +825,7 @@ def test_mismatched_calibration_hand_fails_closed(tmp_path: Path) -> None:
         RuntimeConfig(
             hand="right",
             input="springvr",
+            springvr_retarget="calibrated",
             springvr_device_id=2,
             springvr_calibration_path=calibration_path,
         ),
@@ -779,6 +852,7 @@ def test_recheck_with_new_sdk_invalidates_previously_loaded_calibration(
         RuntimeConfig(
             hand="right",
             input="springvr",
+            springvr_retarget="calibrated",
             springvr_device_id=2,
             springvr_calibration_path=calibration_path,
         ),
@@ -840,7 +914,9 @@ def test_first_auto_device_frame_rejects_mismatched_default_calibration(
         SpringVrPreflight(True, True, "driver=1", True, False, False, "ok", "abc")
     )
     runtime = OfficialRuntime(
-        RuntimeConfig(hand="right", input="springvr"),
+        RuntimeConfig(
+            hand="right", input="springvr", springvr_retarget="calibrated"
+        ),
         springvr_receiver=FakeReceiver([
             replace(frame, counter=index, received_at=1.0 + index / 100.0)
             for index in range(1, 4)
@@ -888,6 +964,7 @@ def test_guided_actions_capture_open_fist_side_and_persist_calibration(
         RuntimeConfig(
             hand="right",
             input="springvr",
+            springvr_retarget="calibrated",
             springvr_device_id=2,
             springvr_calibration_path=target,
         ),
@@ -945,7 +1022,11 @@ def test_guided_calibration_samples_high_rate_stream_at_human_scale(monkeypatch)
 
     monkeypatch.setattr(runtime_module, "SpringVrCalibrationSession", Session)
     runtime = OfficialRuntime(
-        RuntimeConfig(input="springvr", springvr_launch=False),
+        RuntimeConfig(
+            input="springvr",
+            springvr_launch=False,
+            springvr_retarget="calibrated",
+        ),
         springvr_receiver=FakeReceiver(),
     )
     runtime._handle_springvr_action(SpringVrAction.CAPTURE_OPEN)
@@ -982,7 +1063,11 @@ def test_guided_calibration_keeps_exact_30_hz_frames(monkeypatch) -> None:
 
     monkeypatch.setattr(runtime_module, "SpringVrCalibrationSession", Session)
     runtime = OfficialRuntime(
-        RuntimeConfig(input="springvr", springvr_launch=False),
+        RuntimeConfig(
+            input="springvr",
+            springvr_launch=False,
+            springvr_retarget="calibrated",
+        ),
         springvr_receiver=FakeReceiver(),
     )
     runtime._handle_springvr_action(SpringVrAction.CAPTURE_OPEN)
@@ -1007,7 +1092,11 @@ def test_guided_calibration_does_not_alias_31_hz_to_half_rate(monkeypatch) -> No
 
     monkeypatch.setattr(runtime_module, "SpringVrCalibrationSession", Session)
     runtime = OfficialRuntime(
-        RuntimeConfig(input="springvr", springvr_launch=False),
+        RuntimeConfig(
+            input="springvr",
+            springvr_launch=False,
+            springvr_retarget="calibrated",
+        ),
         springvr_receiver=FakeReceiver(),
     )
     runtime._handle_springvr_action(SpringVrAction.CAPTURE_OPEN)
@@ -1045,6 +1134,7 @@ def test_arm_is_rejected_until_springvr_integrity_is_ready(tmp_path: Path) -> No
         RuntimeConfig(
             hand="right",
             input="springvr",
+            springvr_retarget="calibrated",
             springvr_device_id=2,
             springvr_calibration_path=calibration_path,
         ),
@@ -1187,6 +1277,7 @@ def test_local_source_sequence_controls_after_stale_vendor_counter_restart(
         RuntimeConfig(
             hand="right",
             input="springvr",
+            springvr_retarget="calibrated",
             springvr_device_id=2,
             springvr_calibration_path=calibration_path,
         ),
@@ -1258,6 +1349,7 @@ def test_local_source_sequence_controls_across_vendor_uint32_wrap(
         RuntimeConfig(
             hand="right",
             input="springvr",
+            springvr_retarget="calibrated",
             springvr_device_id=2,
             springvr_calibration_path=calibration_path,
         ),
@@ -1334,7 +1426,10 @@ def test_stale_transition_discards_partial_calibration_samples(monkeypatch) -> N
     )
     runtime = OfficialRuntime(
         RuntimeConfig(
-            input="springvr", springvr_launch=False, springvr_device_id=2
+            input="springvr",
+            springvr_launch=False,
+            springvr_device_id=2,
+            springvr_retarget="calibrated",
         ),
         springvr_receiver=receiver,
     )
@@ -1496,6 +1591,7 @@ def test_launch_recheck_always_disarms_and_requires_a_new_explicit_arm(
     runtime = OfficialRuntime(
         RuntimeConfig(
             input="springvr", springvr_device_id=2,
+            springvr_retarget="calibrated",
             springvr_calibration_path=path,
         ),
         springvr_receiver=receiver,

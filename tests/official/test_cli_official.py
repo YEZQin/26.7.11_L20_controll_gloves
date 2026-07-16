@@ -16,6 +16,7 @@ def test_gui_defaults_to_manual_and_simulated_tactile() -> None:
     args = parser().parse_args(["gui", "--hand", "right", "--frames", "5"])
     assert args.input == "manual"
     assert args.tactile == "simulated"
+    assert args.springvr_retarget == "direct"
     assert args.viewer
     assert args.dashboard
 
@@ -78,6 +79,8 @@ def test_gui_springvr_options_are_forwarded_and_can_disable_launch(monkeypatch, 
             "2",
             "--springvr-calibration-path",
             str(calibration),
+            "--springvr-retarget",
+            "calibrated",
             "--no-springvr-launch",
             "--no-viewer",
             "--no-dashboard",
@@ -91,7 +94,13 @@ def test_gui_springvr_options_are_forwarded_and_can_disable_launch(monkeypatch, 
     assert (config.springvr_host, config.springvr_port) == ("127.0.0.1", 7654)
     assert config.springvr_device_id == 2
     assert config.springvr_calibration_path == calibration
+    assert config.springvr_retarget == "calibrated"
     assert not config.springvr_launch
+
+
+def test_runtime_config_rejects_unknown_springvr_retarget_mode() -> None:
+    with pytest.raises(ValueError, match="springvr_retarget"):
+        cli.RuntimeConfig(springvr_retarget="automatic")
 
 
 def test_gui_springvr_launch_defaults_true_only_for_springvr_mode(monkeypatch) -> None:

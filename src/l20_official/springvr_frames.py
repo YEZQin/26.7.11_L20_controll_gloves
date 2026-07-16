@@ -47,3 +47,11 @@ class SpringVrFeedback:
     target_q16: tuple[float, ...]
     actual_q16: tuple[float, ...]
     integrity_checks: tuple[tuple[str, bool, str], ...]
+    mapping_mode: str = "calibrated"
+    mapping_ready: bool = False
+    mapping_message: str = ""
+    zero_status: str = ""
+    zero_message: str = ""
+    joint_metrics: tuple[SpringVrJointMetric, ...] = ()
+    finger_flexion: tuple[float, ...] = ()
+    lateral: tuple[float, ...] = ()

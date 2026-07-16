@@ -29,6 +29,10 @@ from .springvr_calibration import (
     SpringVrCalibration,
     SpringVrCalibrationSession,
 )
+from .springvr_direct_retargeting import (
+    SpringVrDirectResult,
+    SpringVrDirectRetargeter,
+)
 from .springvr_frames import SpringVrAction, SpringVrFeedback, SpringVrPreflight
 from .springvr_health import SpringVrIntegrityMonitor
 from .springvr_launcher import MiigloveLauncher
@@ -68,6 +72,7 @@ class RuntimeConfig:
     springvr_device_id: int | None = None
     springvr_launch: bool = True
     springvr_calibration_path: Path | None = None
+    springvr_retarget: str = "direct"
 
     def __post_init__(self) -> None:
         if self.hand not in {"left", "right"}:
@@ -97,6 +102,8 @@ class RuntimeConfig:
             )
         ):
             raise ValueError("springvr_device_id must be an integer in 1..12 or None")
+        if self.springvr_retarget not in {"direct", "calibrated"}:
+            raise ValueError("springvr_retarget must be direct or calibrated")
 
 
 @dataclass(frozen=True, slots=True)
@@ -221,6 +228,12 @@ class OfficialRuntime:
         self.springvr_command = self.safe_command
         self.springvr_calibration: SpringVrCalibration | None = None
         self.springvr_retargeter: SpringVrRetargeter | None = None
+        self.springvr_direct_retargeter = (
+            SpringVrDirectRetargeter(config.hand)
+            if config.input == "springvr" and config.springvr_retarget == "direct"
+            else None
+        )
+        self._springvr_direct_result: SpringVrDirectResult | None = None
         self.springvr_calibration_stage: CalibrationStage | None = None
         self.springvr_calibration_session: SpringVrCalibrationSession | None = None
         self._springvr_calibration_samples: list[SpringVrFrame] = []
@@ -249,7 +262,10 @@ class OfficialRuntime:
             launcher = self.springvr_launcher or MiigloveLauncher(self.config.springvr_sdk_root)
             self.springvr_launcher = launcher
             self.springvr_preflight = launcher.check_and_launch()
-        if self._bind_springvr_receiver():
+        if (
+            self._bind_springvr_receiver()
+            and self.config.springvr_retarget == "calibrated"
+        ):
             self._load_springvr_calibration()
 
     def _bind_springvr_receiver(self) -> bool:
@@ -368,7 +384,10 @@ class OfficialRuntime:
             self.springvr_preflight = replace(
                 launcher.check_and_launch(), udp_bound=udp_bound
             )
-            if self._bind_springvr_receiver():
+            if (
+                self._bind_springvr_receiver()
+                and self.config.springvr_retarget == "calibrated"
+            ):
                 self._load_springvr_calibration()
         elif selected is SpringVrAction.CHECK_UDP:
             self._handle_safety_event(SafetyEvent.DISARM, now=now)
@@ -379,6 +398,7 @@ class OfficialRuntime:
                     self.springvr_receiver = None
             self.springvr_frame = None
             self.springvr_command = self.safe_command
+            self._springvr_direct_result = None
             self.springvr_health.reset_session()
             self._springvr_calibration_samples = []
             self._springvr_calibration_next_sample_at = None
@@ -504,19 +524,29 @@ class OfficialRuntime:
     def _springvr_can_arm(self) -> bool:
         health = self.springvr_health.snapshot(self._springvr_last_wall_now)
         preflight = self.springvr_preflight
-        return (
+        common_ready = (
             preflight.sdk_ok
             and preflight.usb_ok
             and (preflight.miiglove_running or preflight.launched)
             and preflight.udp_bound
-            and self.springvr_calibration is not None
-            and self.springvr_retargeter is not None
             and self.springvr_frame is not None
+            and not health.stale
+        )
+        if not common_ready:
+            return False
+        if self.config.springvr_retarget == "direct":
+            return (
+                self.springvr_direct_retargeter is not None
+                and self._springvr_direct_result is not None
+                and len(self._springvr_direct_result.joints) == 16
+            )
+        return (
+            self.springvr_calibration is not None
+            and self.springvr_retargeter is not None
             and not self._calibration_identity_error(
                 self.springvr_calibration, self.springvr_frame
             )
             and health.complete
-            and not health.stale
         )
 
     def _start_dashboard(self) -> None:
@@ -729,10 +759,11 @@ class OfficialRuntime:
                     self._springvr_device_candidate_count = 0
                     self._springvr_device_candidate_counter = None
                     self._springvr_device_candidate_received_at = None
-                    calibration_error = self._load_springvr_calibration(frame=frame)
-                    if calibration_error:
-                        self.springvr_health.reject(calibration_error)
-                        continue
+                    if self.config.springvr_retarget == "calibrated":
+                        calibration_error = self._load_springvr_calibration(frame=frame)
+                        if calibration_error:
+                            self.springvr_health.reject(calibration_error)
+                            continue
                     expected_device = frame.device_id
                 if frame.device_id != expected_device:
                     self.springvr_health.reject(
@@ -746,7 +777,10 @@ class OfficialRuntime:
                         "SpringVR coordinate space does not match the locked stream"
                     )
                     continue
-                if self.springvr_calibration is not None:
+                if (
+                    self.config.springvr_retarget == "calibrated"
+                    and self.springvr_calibration is not None
+                ):
                     calibration_error = self._calibration_identity_error(
                         self.springvr_calibration, frame
                     )
@@ -764,7 +798,28 @@ class OfficialRuntime:
         if accepted_frames:
             frame = accepted_frames[-1]
             self.springvr_frame = frame
-            if self.springvr_retargeter is not None:
+            if self.config.springvr_retarget == "direct":
+                direct = self.springvr_direct_retargeter
+                if direct is not None:
+                    try:
+                        result = direct.map(frame)
+                    except ValueError as exc:
+                        self._springvr_direct_result = None
+                        self.springvr_health.reject(str(exc))
+                    else:
+                        self._springvr_direct_result = result
+                        self.springvr_command = result.command
+                        self._springvr_source_sequence += 1
+                        self.arbiter.ingest(
+                            SourceFrame(
+                                now,
+                                self._springvr_source_sequence,
+                                "springvr",
+                                self.config.hand,
+                                result.command,
+                            )
+                        )
+            elif self.springvr_retargeter is not None:
                 try:
                     command = self.springvr_retargeter.map(frame)
                 except ValueError as exc:
@@ -793,7 +848,7 @@ class OfficialRuntime:
         health = self.springvr_health.snapshot(wall_now)
         preflight = self.springvr_preflight
         protocol_ok = self.springvr_frame is not None and health.valid > 0 and not health.stale
-        integrity_checks = (
+        common_checks = (
             ("sdk", preflight.sdk_ok, preflight.message),
             ("usb", preflight.usb_ok, preflight.driver),
             (
@@ -803,20 +858,58 @@ class OfficialRuntime:
             ),
             ("udp", preflight.udp_bound, preflight.message),
             ("protocol", protocol_ok, health.last_error),
-            ("calibration", self.springvr_calibration is not None, ""),
-            ("motion", health.complete, ""),
         )
+        if self.config.springvr_retarget == "direct":
+            result = self._springvr_direct_result
+            mapping_ready = self.springvr_direct_retargeter is not None and result is not None
+            joint_data_ok = (
+                result is not None
+                and len(result.joints) == 16
+                and all(math.isfinite(item.normalized) for item in result.joints)
+            )
+            integrity_checks = common_checks + (
+                ("mapping", mapping_ready, ""),
+                ("joint_data", joint_data_ok, ""),
+            )
+            mapping_message = (
+                "direct SDK mapping ready"
+                if mapping_ready
+                else "waiting for a valid SDK pose frame"
+            )
+            zero_status = (
+                self.springvr_direct_retargeter.neutral_source
+                if self.springvr_direct_retargeter is not None
+                else "sdk_default"
+            )
+        else:
+            result = None
+            mapping_ready = self.springvr_calibration is not None
+            integrity_checks = common_checks + (
+                ("calibration", mapping_ready, ""),
+                ("motion", health.complete, ""),
+            )
+            mapping_message = (
+                "calibration ready" if mapping_ready else "calibration required"
+            )
+            zero_status = ""
         target_q16 = tuple(self.mapper.to_q16(self.springvr_command).values())
         return SpringVrFeedback(
             preflight,
             self.springvr_frame,
             health,
             self.springvr_calibration_stage.value if self.springvr_calibration_stage else "",
-            self.springvr_calibration is not None,
+            mapping_ready,
             self.springvr_command,
             target_q16,
             self._springvr_actual_q16,
             integrity_checks,
+            mapping_mode=self.config.springvr_retarget,
+            mapping_ready=mapping_ready,
+            mapping_message=mapping_message,
+            zero_status=zero_status,
+            joint_metrics=result.joints if result is not None else (),
+            finger_flexion=result.finger_flexion if result is not None else (),
+            lateral=result.lateral if result is not None else (),
         )
 
     def _poll_replay(self, now: float) -> None:
