@@ -14,8 +14,13 @@ from l20_official.dashboard import ControlStationWindow, DashboardQueues
 from l20_official.dashboard_model import DashboardState
 from l20_official.camera_frames import CameraDiagnostics, CameraDisplayFrame
 from l20_official.frames import RuntimeSnapshot
-from l20_official.protocol import OfficialCommand20
-from l20_official.springvr_frames import SpringVrAction, SpringVrFeedback, SpringVrPreflight
+from l20_official.protocol import OfficialCommand20, SDK_URDF_JOINT_TO_SLOT
+from l20_official.springvr_frames import (
+    SpringVrAction,
+    SpringVrFeedback,
+    SpringVrJointMetric,
+    SpringVrPreflight,
+)
 from l20_official.springvr_health import SpringVrHealthSnapshot
 from l20_official.springvr_protocol import SpringVrFrame, hand_bone_indices
 
@@ -107,7 +112,10 @@ def test_dashboard_has_six_tabs_twenty_sliders_and_48_quaternion_rows() -> None:
     ] == ["索引", "骨骼", "x", "y", "z", "w", "模长", "状态"]
     assert {
         group.title() for group in window.springvr_page.findChildren(QtWidgets.QGroupBox)
-    } == {"连接与启动", "原始姿态", "映射反馈", "完整性总览"}
+    } == {"连接与启动", "SDK 直映射", "原始姿态（高级）", "映射反馈", "完整性总览"}
+    assert window.springvr_posture_group.isCheckable()
+    assert not window.springvr_posture_group.isChecked()
+    assert window.springvr_table.isHidden()
     window.close()
     application.processEvents()
 
@@ -146,10 +154,63 @@ def test_springvr_buttons_publish_exact_reliable_actions() -> None:
         (window.springvr_open_button, SpringVrAction.CAPTURE_OPEN),
         (window.springvr_fist_button, SpringVrAction.CAPTURE_FIST),
         (window.springvr_side_button, SpringVrAction.CAPTURE_SIDE),
+        (window.springvr_open_zero_button, SpringVrAction.CAPTURE_OPEN_ZERO),
+        (window.springvr_reset_zero_button, SpringVrAction.RESET_DIRECT_ZERO),
     )
     for button, action in expected:
         button.click()
         assert channel.events.get_nowait() is action
+    window.close()
+    application.processEvents()
+
+
+def test_direct_mapping_shows_five_finger_feedback_and_allows_fresh_complete_sdk_data() -> None:
+    application = app()
+    window = ControlStationWindow(
+        queues(), DashboardState.initial("right", input_mode="springvr")
+    )
+    metrics = tuple(
+        SpringVrJointMetric(name, (index + 1) / 16.0, index == 0, index == 15)
+        for index, name in enumerate(SDK_URDF_JOINT_TO_SLOT)
+    )
+    direct_checks = tuple(
+        (name, True, "")
+        for name in (
+            "sdk",
+            "usb",
+            "miiglove",
+            "udp",
+            "protocol",
+            "mapping",
+            "joint_data",
+        )
+    )
+    feedback = replace(
+        springvr_feedback(complete=False, checks=direct_checks),
+        mapping_mode="direct",
+        mapping_ready=True,
+        mapping_message="direct SDK mapping ready",
+        zero_status="session_open_zero",
+        zero_message="open zero applied for this session",
+        joint_metrics=metrics,
+        finger_flexion=(0.1, 0.2, 0.3, 0.4, 0.5),
+        lateral=(-0.5, -0.25, 0.0, 0.25, 0.5),
+    )
+
+    window.update_springvr(feedback)
+
+    assert not window.springvr_direct_group.isHidden()
+    assert window.springvr_mapping_group.isHidden()
+    assert "SDK 直映射" in window.springvr_direct_status.text()
+    assert "会话张开零位" in window.springvr_zero_status.text()
+    assert "10%" in window.springvr_finger_status["thumb"].text()
+    assert "侧摆 -50%" in window.springvr_finger_status["thumb"].text()
+    assert set(window.springvr_joint_bars) == set(SDK_URDF_JOINT_TO_SLOT)
+    assert window.springvr_joint_bars["thumb_joint0"].value() == 6
+    assert "死区" in window.springvr_joint_flags["thumb_joint0"].text()
+    assert "限位" in window.springvr_joint_flags["little_joint2"].text()
+    assert window.arm_button.isEnabled()
+    assert window.camera_arm_button.isEnabled()
     window.close()
     application.processEvents()
 

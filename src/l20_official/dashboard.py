@@ -15,6 +15,7 @@ import pyqtgraph as pg
 from .dashboard_model import DashboardReducer, DashboardState
 from .camera_frames import CameraDisplayFrame
 from .frames import RuntimeSnapshot, SafetyEvent
+from .protocol import SDK_URDF_JOINT_TO_SLOT
 from .springvr_frames import SpringVrAction, SpringVrFeedback
 from .springvr_protocol import BONE_NAMES, hand_bone_indices
 from .tactile import FINGERS, TactileFrame, display_matrix
@@ -301,12 +302,88 @@ class ControlStationWindow(QtWidgets.QMainWindow):
         connection_layout.addLayout(button_row)
         page_layout.addWidget(connection_group)
 
-        posture_group = QtWidgets.QGroupBox("原始姿态")
-        posture_layout = QtWidgets.QVBoxLayout(posture_group)
+        self.springvr_direct_group = QtWidgets.QGroupBox("SDK 直映射")
+        direct_layout = QtWidgets.QVBoxLayout(self.springvr_direct_group)
+        self.springvr_direct_status = QtWidgets.QLabel("SDK 直映射: 等待有效姿态帧")
+        self.springvr_direct_status.setWordWrap(True)
+        zero_row = QtWidgets.QHBoxLayout()
+        self.springvr_open_zero_button = QtWidgets.QPushButton("张开手并设为本次零位")
+        self.springvr_reset_zero_button = QtWidgets.QPushButton("恢复 SDK 默认零位")
+        self.springvr_open_zero_button.clicked.connect(
+            lambda _checked=False: self.queues.events.put(
+                SpringVrAction.CAPTURE_OPEN_ZERO
+            )
+        )
+        self.springvr_reset_zero_button.clicked.connect(
+            lambda _checked=False: self.queues.events.put(
+                SpringVrAction.RESET_DIRECT_ZERO
+            )
+        )
+        zero_row.addWidget(self.springvr_open_zero_button)
+        zero_row.addWidget(self.springvr_reset_zero_button)
+        self.springvr_zero_status = QtWidgets.QLabel(
+            "零位: SDK 默认 | 可选操作，不需要引导式初始化"
+        )
+        self.springvr_zero_status.setWordWrap(True)
+        direct_layout.addWidget(self.springvr_direct_status)
+        direct_layout.addLayout(zero_row)
+        direct_layout.addWidget(self.springvr_zero_status)
+
+        finger_names = {
+            "thumb": "拇指",
+            "index": "食指",
+            "middle": "中指",
+            "ring": "无名指",
+            "little": "小指",
+        }
+        self.springvr_finger_status: dict[str, QtWidgets.QLabel] = {}
+        self.springvr_joint_bars: dict[str, QtWidgets.QProgressBar] = {}
+        self.springvr_joint_flags: dict[str, QtWidgets.QLabel] = {}
+        joints_by_finger = {
+            finger: tuple(
+                name
+                for name in SDK_URDF_JOINT_TO_SLOT
+                if name.startswith(f"{finger}_")
+            )
+            for finger in finger_names
+        }
+        for finger, title in finger_names.items():
+            row = QtWidgets.QHBoxLayout()
+            summary = QtWidgets.QLabel(f"{title}: 弯曲 -- | 侧摆 --")
+            summary.setMinimumWidth(165)
+            self.springvr_finger_status[finger] = summary
+            row.addWidget(summary)
+            for name in joints_by_finger[finger]:
+                joint_box = QtWidgets.QVBoxLayout()
+                short_name = name.rsplit("joint", 1)[-1]
+                joint_box.addWidget(QtWidgets.QLabel(f"J{short_name}"))
+                bar = QtWidgets.QProgressBar()
+                bar.setRange(0, 100)
+                bar.setValue(0)
+                bar.setTextVisible(True)
+                bar.setFixedHeight(16)
+                bar.setMinimumWidth(72)
+                flag = QtWidgets.QLabel("等待")
+                flag.setAlignment(QtCore.Qt.AlignCenter)
+                self.springvr_joint_bars[name] = bar
+                self.springvr_joint_flags[name] = flag
+                joint_box.addWidget(bar)
+                joint_box.addWidget(flag)
+                row.addLayout(joint_box, 1)
+            row.addStretch(1)
+            direct_layout.addLayout(row)
+        page_layout.addWidget(self.springvr_direct_group)
+
+        self.springvr_posture_group = QtWidgets.QGroupBox("原始姿态（高级）")
+        self.springvr_posture_group.setCheckable(True)
+        posture_layout = QtWidgets.QVBoxLayout(self.springvr_posture_group)
         self.springvr_stream_status = QtWidgets.QLabel(
             "0.0 FPS | age=-- ms | 总帧=0 | 有效=0 | 拒绝=0 | 丢帧=0 | 乱序=0"
         )
         self.springvr_protocol_status = QtWidgets.QLabel("等待有效帧")
+        self.springvr_posture_details = QtWidgets.QWidget()
+        posture_details_layout = QtWidgets.QVBoxLayout(self.springvr_posture_details)
+        posture_details_layout.setContentsMargins(0, 0, 0, 0)
         self.springvr_table = QtWidgets.QTableWidget(48, 8)
         self.springvr_table.setHorizontalHeaderLabels(
             ("索引", "骨骼", "x", "y", "z", "w", "模长", "状态")
@@ -335,13 +412,21 @@ class ControlStationWindow(QtWidgets.QMainWindow):
         )
         position_note.setWordWrap(True)
         posture_layout.addWidget(self.springvr_stream_status)
-        posture_layout.addWidget(self.springvr_protocol_status)
-        posture_layout.addWidget(self.springvr_table)
-        posture_layout.addWidget(position_note)
-        page_layout.addWidget(posture_group, 1)
+        posture_details_layout.addWidget(self.springvr_protocol_status)
+        posture_details_layout.addWidget(self.springvr_table)
+        posture_details_layout.addWidget(position_note)
+        posture_layout.addWidget(self.springvr_posture_details)
+        self.springvr_posture_group.toggled.connect(
+            self.springvr_posture_details.setVisible
+        )
+        self.springvr_posture_group.toggled.connect(self.springvr_table.setVisible)
+        self.springvr_posture_group.setChecked(False)
+        self.springvr_posture_details.setVisible(False)
+        self.springvr_table.setVisible(False)
+        page_layout.addWidget(self.springvr_posture_group, 1)
 
-        mapping_group = QtWidgets.QGroupBox("映射反馈")
-        mapping_layout = QtWidgets.QVBoxLayout(mapping_group)
+        self.springvr_mapping_group = QtWidgets.QGroupBox("映射反馈")
+        mapping_layout = QtWidgets.QVBoxLayout(self.springvr_mapping_group)
         calibration_buttons = QtWidgets.QHBoxLayout()
         self.springvr_open_button = QtWidgets.QPushButton("张开")
         self.springvr_fist_button = QtWidgets.QPushButton("握拳")
@@ -383,7 +468,7 @@ class ControlStationWindow(QtWidgets.QMainWindow):
         mapping_layout.addWidget(self.springvr_target_q16_status)
         mapping_layout.addWidget(self.springvr_actual_q16_status)
         mapping_layout.addWidget(self.springvr_tracking_error_status)
-        page_layout.addWidget(mapping_group)
+        page_layout.addWidget(self.springvr_mapping_group)
 
         integrity_group = QtWidgets.QGroupBox("完整性总览")
         integrity_layout = QtWidgets.QVBoxLayout(integrity_group)
@@ -514,6 +599,57 @@ class ControlStationWindow(QtWidgets.QMainWindow):
             self.springvr_table.item(row, 6).setText(norm_text)
             self.springvr_table.item(row, 7).setText(status)
 
+        direct_mode = feedback.mapping_mode == "direct"
+        self.springvr_direct_group.setVisible(direct_mode)
+        self.springvr_mapping_group.setVisible(not direct_mode)
+        self.springvr_direct_status.setText(
+            f"SDK 直映射: {'就绪' if feedback.mapping_ready else '未就绪'} | "
+            f"{feedback.mapping_message or '--'}"
+        )
+        zero_names = {
+            "sdk_default": "SDK 默认",
+            "session_open_zero": "会话张开零位",
+            "capturing": "正在采集张开零位",
+        }
+        self.springvr_zero_status.setText(
+            f"零位: {zero_names.get(feedback.zero_status, feedback.zero_status or '--')}"
+            f" | {feedback.zero_message or '可选操作，不需要引导式初始化'}"
+        )
+        self.springvr_open_zero_button.setEnabled(
+            direct_mode and feedback.zero_status != "capturing"
+        )
+        self.springvr_reset_zero_button.setEnabled(direct_mode)
+        finger_keys = ("thumb", "index", "middle", "ring", "little")
+        finger_titles = ("拇指", "食指", "中指", "无名指", "小指")
+        for index, (finger, title) in enumerate(zip(finger_keys, finger_titles)):
+            flexion = (
+                feedback.finger_flexion[index]
+                if index < len(feedback.finger_flexion)
+                else None
+            )
+            lateral = (
+                feedback.lateral[index] if index < len(feedback.lateral) else None
+            )
+            flexion_text = "--" if flexion is None else f"{flexion * 100:.0f}%"
+            lateral_text = "--" if lateral is None else f"{lateral * 100:+.0f}%"
+            self.springvr_finger_status[finger].setText(
+                f"{title}: 弯曲 {flexion_text} | 侧摆 {lateral_text}"
+            )
+        metrics = {item.name: item for item in feedback.joint_metrics}
+        for name, bar in self.springvr_joint_bars.items():
+            metric = metrics.get(name)
+            if metric is None:
+                bar.setValue(0)
+                self.springvr_joint_flags[name].setText("等待")
+                continue
+            bar.setValue(round(metric.normalized * 100))
+            flags = []
+            if metric.deadzone:
+                flags.append("死区")
+            if metric.saturated:
+                flags.append("限位")
+            self.springvr_joint_flags[name].setText(" / ".join(flags) or "正常")
+
         stage = feedback.calibration_stage or "未开始"
         self.springvr_calibration_status.setText(
             f"引导校准: 张开 → 握拳 → 侧摆 | 当前阶段: {stage} | "
@@ -550,6 +686,8 @@ class ControlStationWindow(QtWidgets.QMainWindow):
             "protocol": "协议帧",
             "calibration": "校准",
             "motion": "骨节活动",
+            "mapping": "SDK 直映射",
+            "joint_data": "16 路关节数据",
         }
         checks = feedback.integrity_checks
         passed_count = sum(ok for _name, ok, _detail in checks)
@@ -566,13 +704,17 @@ class ControlStationWindow(QtWidgets.QMainWindow):
             )
             or "无完整性数据"
         )
-        required_checks = set(check_names)
+        required_checks = (
+            {"sdk", "usb", "miiglove", "udp", "protocol", "mapping", "joint_data"}
+            if direct_mode
+            else {"sdk", "usb", "miiglove", "udp", "protocol", "calibration", "motion"}
+        )
         actual_checks = {name for name, _ok, _detail in checks}
         springvr_arm_enabled = (
             self.reducer.state.input_mode != "springvr"
             or (
-                feedback.calibration_ready
-                and health.complete
+                (feedback.mapping_ready if direct_mode else feedback.calibration_ready)
+                and (direct_mode or health.complete)
                 and not health.stale
                 and actual_checks == required_checks
                 and all_passed
