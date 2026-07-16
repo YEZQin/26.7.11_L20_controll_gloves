@@ -240,3 +240,17 @@ hardware_output=false
 全新克隆。最终结果为 66/66 文件逐项 SHA-256 一致，默认 SDK 根目录指向克隆仓库内
 `Spring_SDK`，关键 SDK 指纹校验通过，README 同时包含 `--input camera` 和
 `--input springvr`。
+## 2026-07-16 低延迟摄像头遥操
+
+本分支只提高既有相机链路的两个带宽参数：左右手 dex-retargeting
+`low_pass_alpha` 从 `0.2` 改为 `0.35`，相机专用命令斜率从
+`1800 raw-unit/s` 改为 `3000 raw-unit/s`。固定低通达到阶跃 90% 的时间由
+30 Hz 下约 366.7 ms 缩短到约 200 ms；完整 255 单位命令过渡由约 141.7 ms
+缩短到 85 ms，两个软件阶段合计减少约 223 ms。MuJoCo 执行器、30 Hz 仲裁、
+150 ms 看门狗、非相机输入的 `600 raw-unit/s` 和真机禁用边界均未修改。
+
+隔离工作树全量回归结果为 `397 passed in 19.90s`。真实 WSL 左右手均报告
+`camera=true mediapipe=true wsl=true q16=16 hardware_output=false`。官方视频
+600 帧验收得到 `landmark_frames=600`、`command_frames=595`、`moved=true`、
+`camera_alive=false`、`backend=mujoco`、`hardware_output=false`。第三方
+MediaPipe 的 XNNPACK、feedback manager 和 NORM_RECT 信息仍属于非致命诊断输出。
