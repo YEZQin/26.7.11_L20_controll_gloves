@@ -4,7 +4,11 @@ import math
 
 import pytest
 
-from l20_official.protocol import OfficialL20Mapper, SDK_URDF_JOINT_TO_SLOT
+from l20_official.protocol import (
+    OfficialCommand20,
+    OfficialL20Mapper,
+    SDK_URDF_JOINT_TO_SLOT,
+)
 from l20_official.springvr_direct_retargeting import SpringVrDirectRetargeter
 from l20_official.springvr_protocol import SpringVrFrame
 
@@ -172,6 +176,88 @@ def test_stable_open_zero_atomically_replaces_session_reference() -> None:
 
     assert retargeter.neutral_source == "session_open_zero"
     assert retargeter.map(frames[-1]).finger_flexion[1] < 0.01
+
+
+@pytest.mark.parametrize("hand", ["left", "right"])
+def test_open_zero_maps_to_official_open_baseline(hand: str) -> None:
+    retargeter = SpringVrDirectRetargeter(hand)
+    frames = [
+        _frame(counter=index + 1, received_at=1.0 + index / 30.0)
+        for index in range(30)
+    ]
+
+    retargeter.apply_open_zero(frames)
+
+    actual = OfficialL20Mapper.for_hand(hand).to_q16(
+        retargeter.map(frames[-1]).command
+    )
+    expected = OfficialL20Mapper.for_hand(hand).to_q16(
+        OfficialCommand20.from_values(
+            (255, 255, 255, 255, 255, 255, 10, 100, 180, 240,
+             245, 255, 255, 255, 255, 255, 255, 255, 255, 255)
+        )
+    )
+    assert actual == pytest.approx(expected)
+    assert actual["thumb_joint0"] == pytest.approx(-0.297, abs=0.002)
+
+
+def test_thumb_opposition_capture_learns_signed_axis_without_abduction_crosstalk() -> None:
+    retargeter = SpringVrDirectRetargeter("left")
+    open_frames = [
+        _frame(counter=index + 1, received_at=1.0 + index / 30.0)
+        for index in range(30)
+    ]
+    retargeter.apply_open_zero(open_frames)
+    opposition_frames = [
+        _frame(
+            rotations=_rotations({33: _axis_angle((0.0, 1.0, 0.0), 0.7)}),
+            counter=100 + index,
+            received_at=3.0 + index / 30.0,
+        )
+        for index in range(30)
+    ]
+
+    retargeter.apply_thumb_opposition(opposition_frames)
+
+    q16 = OfficialL20Mapper.for_hand("left").to_q16(
+        retargeter.map(opposition_frames[-1]).command
+    )
+    assert retargeter.thumb_alignment_source == "session_thumb_opposition"
+    assert retargeter.thumb_opposition_axis == pytest.approx((0.0, 1.0, 0.0))
+    assert q16["thumb_joint1"] > 1.5
+    assert q16["thumb_joint0"] == pytest.approx(-0.297, abs=0.002)
+    assert q16["thumb_joint2"] == pytest.approx(0.0, abs=0.002)
+
+
+def test_short_thumb_span_preserves_previous_axis() -> None:
+    retargeter = SpringVrDirectRetargeter("left")
+    open_frames = [
+        _frame(counter=index + 1, received_at=1.0 + index / 30.0)
+        for index in range(30)
+    ]
+    retargeter.apply_open_zero(open_frames)
+    previous = retargeter.thumb_opposition_axis
+    short_frames = [
+        _frame(
+            rotations=_rotations({33: _axis_angle((0.0, 1.0, 0.0), 0.05)}),
+            counter=100 + index,
+            received_at=3.0 + index / 30.0,
+        )
+        for index in range(30)
+    ]
+
+    with pytest.raises(ValueError, match="0.15 rad"):
+        retargeter.apply_thumb_opposition(short_frames)
+
+    assert retargeter.thumb_opposition_axis == previous
+    assert retargeter.thumb_alignment_source == "hand_default"
+
+
+def test_thumb_opposition_requires_session_open_reference() -> None:
+    retargeter = SpringVrDirectRetargeter("left")
+
+    with pytest.raises(ValueError, match="open zero"):
+        retargeter.apply_thumb_opposition(_open_zero_frames())
 
 
 def test_unstable_open_zero_preserves_previous_reference() -> None:
