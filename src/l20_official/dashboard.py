@@ -90,6 +90,32 @@ def _update_control_status(label: QtWidgets.QLabel, snapshot: RuntimeSnapshot) -
     )
 
 
+def springvr_arm_ready(
+    input_mode: str, feedback: SpringVrFeedback | None
+) -> bool:
+    """Return the single UI admission decision used by every ARM button."""
+
+    if input_mode != "springvr":
+        return True
+    if feedback is None:
+        return False
+    direct_mode = feedback.mapping_mode == "direct"
+    required = (
+        {"sdk", "usb", "miiglove", "udp", "protocol", "mapping", "joint_data"}
+        if direct_mode
+        else {"sdk", "usb", "miiglove", "udp", "protocol", "calibration", "motion"}
+    )
+    checks = feedback.integrity_checks
+    return (
+        bool(checks)
+        and {name for name, _ok, _detail in checks} == required
+        and all(ok for _name, ok, _detail in checks)
+        and not feedback.health.stale
+        and (feedback.mapping_ready if direct_mode else feedback.calibration_ready)
+        and (direct_mode or feedback.health.complete)
+    )
+
+
 class CameraPreviewWindow(QtWidgets.QMainWindow):
     def __init__(self, queues: DashboardQueues, hand: str) -> None:
         super().__init__()
@@ -127,6 +153,123 @@ class CameraPreviewWindow(QtWidgets.QMainWindow):
         _update_control_status(self.control_status, snapshot)
 
 
+class SafetyControlWindow(QtWidgets.QMainWindow):
+    """Always-available safety controls and compact SpringVR telemetry."""
+
+    def __init__(self, queues: DashboardQueues, state: DashboardState) -> None:
+        super().__init__()
+        self.queues = queues
+        self.input_mode = state.input_mode
+        self.hand = state.hand
+        self._allow_close = False
+        self.setWindowTitle(f"L20 遥操安全控制 - {state.hand}")
+        self.resize(520, 520)
+        self.setWindowFlag(QtCore.Qt.WindowStaysOnTopHint, True)
+        central = QtWidgets.QWidget()
+        layout = QtWidgets.QVBoxLayout(central)
+        self.control_status = QtWidgets.QLabel("DISARMED / 等待有效手势")
+        self.control_status.setAlignment(QtCore.Qt.AlignCenter)
+        self.control_status.setStyleSheet(
+            "background:#8b1a1a;color:white;font-size:18px;font-weight:bold;padding:12px"
+        )
+        layout.addWidget(self.control_status)
+
+        grid = QtWidgets.QGridLayout()
+        controls = (
+            ("ARM / 武装", "arm_button", SafetyEvent.ARM, 0, 0),
+            ("HOLD / 保持", "hold_button", SafetyEvent.HOLD, 0, 1),
+            ("继续", "resume_button", SafetyEvent.RESUME, 1, 0),
+            ("DISARM / 解除武装", "disarm_button", SafetyEvent.DISARM, 1, 1),
+            ("急停", "estop_button", SafetyEvent.ESTOP, 2, 0),
+            ("复位急停", "reset_estop_button", SafetyEvent.RESET_ESTOP, 2, 1),
+        )
+        for text, attribute, event, row, column in controls:
+            button = QtWidgets.QPushButton(text)
+            button.setMinimumHeight(44)
+            button.clicked.connect(
+                lambda _checked=False, item=event: self.queues.events.put(item)
+            )
+            setattr(self, attribute, button)
+            grid.addWidget(button, row, column)
+        self.estop_button.setStyleSheet(
+            "background:#b00000;color:white;font-size:17px;font-weight:bold"
+        )
+        self.arm_button.setEnabled(state.input_mode != "springvr")
+        layout.addLayout(grid)
+
+        self.stream_status = QtWidgets.QLabel(
+            f"输入={state.input_mode} | 手={state.hand} | device=--\n"
+            "FPS=-- | age=-- ms | 看门狗=等待数据"
+        )
+        self.integrity_status = QtWidgets.QLabel("完整性: 0/0 未通过")
+        self.mapping_status = QtWidgets.QLabel("零位=-- | 拇指轴=--")
+        self.tracking_error = QtWidgets.QLabel("最大跟踪误差 q16: --")
+        for label in (
+            self.stream_status,
+            self.integrity_status,
+            self.mapping_status,
+            self.tracking_error,
+        ):
+            label.setWordWrap(True)
+            layout.addWidget(label)
+
+        self.topmost_checkbox = QtWidgets.QCheckBox("窗口置顶")
+        self.topmost_checkbox.setChecked(True)
+        self.topmost_checkbox.toggled.connect(self._set_topmost)
+        layout.addWidget(self.topmost_checkbox)
+        layout.addStretch(1)
+        self.setCentralWidget(central)
+
+    def _set_topmost(self, enabled: bool) -> None:
+        self.setWindowFlag(QtCore.Qt.WindowStaysOnTopHint, enabled)
+        self.show()
+
+    def update_control_state(self, snapshot: RuntimeSnapshot) -> None:
+        _update_control_status(self.control_status, snapshot)
+
+    def update_springvr(self, feedback: SpringVrFeedback) -> None:
+        health = feedback.health
+        frame = feedback.frame
+        device = "--" if frame is None else str(frame.device_id)
+        age = "--" if health.frame_age_ms is None else f"{health.frame_age_ms:.1f}"
+        self.stream_status.setText(
+            f"输入={self.input_mode} | 手={self.hand} | device={device}\n"
+            f"FPS={health.fps:.1f} | age={age} ms | "
+            f"看门狗={'超时' if health.stale else '正常'}"
+        )
+        passed = sum(ok for _name, ok, _detail in feedback.integrity_checks)
+        total = len(feedback.integrity_checks)
+        self.integrity_status.setText(
+            f"完整性: {passed}/{total} {'通过' if total and passed == total else '未通过'}"
+        )
+        self.mapping_status.setText(
+            f"零位={feedback.zero_status or '--'} | "
+            f"拇指轴={feedback.thumb_alignment_status or '--'}"
+        )
+        if feedback.target_q16 and len(feedback.target_q16) == len(feedback.actual_q16):
+            maximum = max(
+                abs(target - actual)
+                for target, actual in zip(
+                    feedback.target_q16, feedback.actual_q16, strict=True
+                )
+            )
+            self.tracking_error.setText(f"最大跟踪误差 q16: {maximum:.4f} rad")
+        else:
+            self.tracking_error.setText("最大跟踪误差 q16: --")
+        self.arm_button.setEnabled(springvr_arm_ready(self.input_mode, feedback))
+
+    def force_close(self) -> None:
+        self._allow_close = True
+        self.close()
+
+    def closeEvent(self, event: QtGui.QCloseEvent) -> None:
+        if self._allow_close:
+            event.accept()
+        else:
+            event.ignore()
+            self.hide()
+
+
 class ControlStationWindow(QtWidgets.QMainWindow):
     def __init__(self, queues: DashboardQueues, state: DashboardState) -> None:
         super().__init__()
@@ -149,6 +292,8 @@ class ControlStationWindow(QtWidgets.QMainWindow):
         self._build_diagnostics_tab(state)
         self._build_camera_tab()
         self._build_springvr_tab(state)
+        self.safety_window = SafetyControlWindow(queues, state)
+        self.safety_window.show()
         self.preview_window: CameraPreviewWindow | None = None
         if state.input_mode == "camera":
             self.preview_window = CameraPreviewWindow(queues, state.hand)
@@ -241,6 +386,11 @@ class ControlStationWindow(QtWidgets.QMainWindow):
             if event is SafetyEvent.ARM:
                 self.arm_button = button
                 self.arm_button.setEnabled(state.input_mode != "springvr")
+        self.show_safety_button = QtWidgets.QPushButton("显示安全控制窗")
+        self.show_safety_button.clicked.connect(
+            lambda _checked=False: self.safety_window.show()
+        )
+        layout.addWidget(self.show_safety_button)
         layout.addStretch(1)
         self.tabs.addTab(page, "遥操作与诊断")
 
@@ -307,7 +457,13 @@ class ControlStationWindow(QtWidgets.QMainWindow):
         self.springvr_direct_status = QtWidgets.QLabel("SDK 直映射: 等待有效姿态帧")
         self.springvr_direct_status.setWordWrap(True)
         zero_row = QtWidgets.QHBoxLayout()
-        self.springvr_open_zero_button = QtWidgets.QPushButton("张开手并设为本次零位")
+        self.springvr_open_zero_button = QtWidgets.QPushButton(
+            "快速张开同步（约1秒）"
+        )
+        self.springvr_thumb_button = QtWidgets.QPushButton(
+            "拇指对掌确认（约1秒）"
+        )
+        self.springvr_thumb_button.setEnabled(False)
         self.springvr_reset_zero_button = QtWidgets.QPushButton("恢复 SDK 默认零位")
         self.springvr_open_zero_button.clicked.connect(
             lambda _checked=False: self.queues.events.put(
@@ -320,14 +476,25 @@ class ControlStationWindow(QtWidgets.QMainWindow):
             )
         )
         zero_row.addWidget(self.springvr_open_zero_button)
+        self.springvr_thumb_button.clicked.connect(
+            lambda _checked=False: self.queues.events.put(
+                SpringVrAction.CAPTURE_THUMB_OPPOSITION
+            )
+        )
+        zero_row.addWidget(self.springvr_thumb_button)
         zero_row.addWidget(self.springvr_reset_zero_button)
         self.springvr_zero_status = QtWidgets.QLabel(
             "零位: SDK 默认 | 可选操作，不需要引导式初始化"
         )
         self.springvr_zero_status.setWordWrap(True)
+        self.springvr_thumb_status = QtWidgets.QLabel(
+            "拇指轴: 手别默认 | 张开同步后可选确认"
+        )
+        self.springvr_thumb_status.setWordWrap(True)
         direct_layout.addWidget(self.springvr_direct_status)
         direct_layout.addLayout(zero_row)
         direct_layout.addWidget(self.springvr_zero_status)
+        direct_layout.addWidget(self.springvr_thumb_status)
 
         finger_names = {
             "thumb": "拇指",
@@ -619,6 +786,21 @@ class ControlStationWindow(QtWidgets.QMainWindow):
             direct_mode and feedback.zero_status != "capturing"
         )
         self.springvr_reset_zero_button.setEnabled(direct_mode)
+        thumb_names = {
+            "hand_default": "手别默认",
+            "session_thumb_opposition": "会话对掌轴",
+            "capturing": "正在采集最终对掌姿势",
+        }
+        self.springvr_thumb_status.setText(
+            "拇指轴: "
+            f"{thumb_names.get(feedback.thumb_alignment_status, feedback.thumb_alignment_status or '--')}"
+            f" | {feedback.thumb_alignment_message or '张开同步后可选确认'}"
+        )
+        self.springvr_thumb_button.setEnabled(
+            direct_mode
+            and feedback.zero_status == "session_open_zero"
+            and feedback.thumb_alignment_status != "capturing"
+        )
         finger_keys = ("thumb", "index", "middle", "ring", "little")
         finger_titles = ("拇指", "食指", "中指", "无名指", "小指")
         for index, (finger, title) in enumerate(zip(finger_keys, finger_titles)):
@@ -704,24 +886,12 @@ class ControlStationWindow(QtWidgets.QMainWindow):
             )
             or "无完整性数据"
         )
-        required_checks = (
-            {"sdk", "usb", "miiglove", "udp", "protocol", "mapping", "joint_data"}
-            if direct_mode
-            else {"sdk", "usb", "miiglove", "udp", "protocol", "calibration", "motion"}
-        )
-        actual_checks = {name for name, _ok, _detail in checks}
-        springvr_arm_enabled = (
-            self.reducer.state.input_mode != "springvr"
-            or (
-                (feedback.mapping_ready if direct_mode else feedback.calibration_ready)
-                and (direct_mode or health.complete)
-                and not health.stale
-                and actual_checks == required_checks
-                and all_passed
-            )
+        springvr_arm_enabled = springvr_arm_ready(
+            self.reducer.state.input_mode, feedback
         )
         self.arm_button.setEnabled(springvr_arm_enabled)
         self.camera_arm_button.setEnabled(springvr_arm_enabled)
+        self.safety_window.update_springvr(feedback)
 
     def _refresh_springvr_control_status(self) -> None:
         self.springvr_control_status.setText(
@@ -746,10 +916,12 @@ class ControlStationWindow(QtWidgets.QMainWindow):
         )
         if self.preview_window is not None:
             self.preview_window.update_control_state(snapshot)
+        self.safety_window.update_control_state(snapshot)
 
     def closeEvent(self, event: QtGui.QCloseEvent) -> None:
         if self.preview_window is not None:
             self.preview_window.close()
+        self.safety_window.force_close()
         super().closeEvent(event)
 
     def _consume_snapshots(self) -> None:

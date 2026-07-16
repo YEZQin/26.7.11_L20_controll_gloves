@@ -10,10 +10,15 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt5 import QtCore, QtWidgets
 
-from l20_official.dashboard import ControlStationWindow, DashboardQueues
+from l20_official.dashboard import (
+    ControlStationWindow,
+    DashboardQueues,
+    SafetyControlWindow,
+    springvr_arm_ready,
+)
 from l20_official.dashboard_model import DashboardState
 from l20_official.camera_frames import CameraDiagnostics, CameraDisplayFrame
-from l20_official.frames import RuntimeSnapshot
+from l20_official.frames import RuntimeSnapshot, SafetyEvent
 from l20_official.protocol import OfficialCommand20, SDK_URDF_JOINT_TO_SLOT
 from l20_official.springvr_frames import (
     SpringVrAction,
@@ -120,6 +125,83 @@ def test_dashboard_has_six_tabs_twenty_sliders_and_48_quaternion_rows() -> None:
     application.processEvents()
 
 
+def test_safety_window_publishes_all_events_and_is_topmost() -> None:
+    application = app()
+    channel = queues()
+    panel = SafetyControlWindow(
+        channel, DashboardState.initial("left", input_mode="manual")
+    )
+    expected = (
+        (panel.arm_button, SafetyEvent.ARM),
+        (panel.hold_button, SafetyEvent.HOLD),
+        (panel.resume_button, SafetyEvent.RESUME),
+        (panel.disarm_button, SafetyEvent.DISARM),
+        (panel.estop_button, SafetyEvent.ESTOP),
+        (panel.reset_estop_button, SafetyEvent.RESET_ESTOP),
+    )
+
+    for button, event in expected:
+        button.click()
+        assert channel.events.get_nowait() is event
+    assert panel.windowFlags() & QtCore.Qt.WindowStaysOnTopHint
+
+    panel.close()
+    application.processEvents()
+    assert panel.isHidden()
+    panel.show()
+    assert panel.isVisible()
+    panel.force_close()
+    application.processEvents()
+
+
+def test_main_and_safety_window_share_arm_gate_and_feedback() -> None:
+    application = app()
+    window = ControlStationWindow(
+        queues(), DashboardState.initial("right", input_mode="springvr")
+    )
+    failed_checks = (
+        ("sdk", True, ""),
+        ("usb", True, ""),
+        ("miiglove", True, ""),
+        ("udp", True, ""),
+        ("protocol", False, "stale"),
+        ("mapping", True, ""),
+        ("joint_data", True, ""),
+    )
+    not_ready = replace(
+        springvr_feedback(complete=False, stale=True, checks=failed_checks),
+        mapping_mode="direct",
+        mapping_ready=True,
+    )
+    ready_checks = tuple(
+        (name, True, "")
+        for name in ("sdk", "usb", "miiglove", "udp", "protocol", "mapping", "joint_data")
+    )
+    ready = replace(
+        springvr_feedback(complete=False, checks=ready_checks),
+        mapping_mode="direct",
+        mapping_ready=True,
+        zero_status="session_open_zero",
+        thumb_alignment_status="session_thumb_opposition",
+    )
+
+    window.update_springvr(not_ready)
+    assert not springvr_arm_ready("springvr", not_ready)
+    assert not window.arm_button.isEnabled()
+    assert not window.safety_window.arm_button.isEnabled()
+
+    window.update_springvr(ready)
+    assert springvr_arm_ready("springvr", ready)
+    assert window.arm_button.isEnabled()
+    assert window.safety_window.arm_button.isEnabled()
+    assert "0.2500" in window.safety_window.tracking_error.text()
+    assert "session_thumb_opposition" in window.safety_window.mapping_status.text()
+
+    window.close()
+    application.processEvents()
+    assert window.safety_window.isHidden()
+
+
 def test_springvr_table_uses_official_names_read_only_and_highlights_selected_hand() -> None:
     application = app()
     window = ControlStationWindow(
@@ -147,6 +229,7 @@ def test_springvr_buttons_publish_exact_reliable_actions() -> None:
     window = ControlStationWindow(
         channel, DashboardState.initial("right", input_mode="springvr")
     )
+    window.springvr_thumb_button.setEnabled(True)
 
     expected = (
         (window.springvr_launch_button, SpringVrAction.LAUNCH_CHECK),
@@ -155,6 +238,7 @@ def test_springvr_buttons_publish_exact_reliable_actions() -> None:
         (window.springvr_fist_button, SpringVrAction.CAPTURE_FIST),
         (window.springvr_side_button, SpringVrAction.CAPTURE_SIDE),
         (window.springvr_open_zero_button, SpringVrAction.CAPTURE_OPEN_ZERO),
+        (window.springvr_thumb_button, SpringVrAction.CAPTURE_THUMB_OPPOSITION),
         (window.springvr_reset_zero_button, SpringVrAction.RESET_DIRECT_ZERO),
     )
     for button, action in expected:
