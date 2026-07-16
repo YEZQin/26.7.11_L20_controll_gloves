@@ -51,4 +51,3 @@ def test_bounded_elapsed_rejects_invalid_bounds(kwargs, message: str) -> None:
 
     with pytest.raises(ValueError, match=message):
         bounded_elapsed(1.0, 1.1, **kwargs)
-

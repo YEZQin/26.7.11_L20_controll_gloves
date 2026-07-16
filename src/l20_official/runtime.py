@@ -778,6 +778,8 @@ class OfficialRuntime:
 
     def _handle_safety_event(self, event: SafetyEvent, *, now: float) -> None:
         selected = SafetyEvent(event)
+        if selected is SafetyEvent.ARM and self.arbiter.estopped:
+            return
         if (
             selected is SafetyEvent.ARM
             and self.config.input == "springvr"

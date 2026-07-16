@@ -162,6 +162,8 @@ class SafetyControlWindow(QtWidgets.QMainWindow):
         self.input_mode = state.input_mode
         self.hand = state.hand
         self._allow_close = False
+        self._estopped = False
+        self._springvr_feedback: SpringVrFeedback | None = None
         self.setWindowTitle(f"L20 遥操安全控制 - {state.hand}")
         self.resize(520, 520)
         self.setWindowFlag(QtCore.Qt.WindowStaysOnTopHint, True)
@@ -226,8 +228,11 @@ class SafetyControlWindow(QtWidgets.QMainWindow):
 
     def update_control_state(self, snapshot: RuntimeSnapshot) -> None:
         _update_control_status(self.control_status, snapshot)
+        self._estopped = snapshot.estopped
+        self._refresh_arm_enabled()
 
     def update_springvr(self, feedback: SpringVrFeedback) -> None:
+        self._springvr_feedback = feedback
         health = feedback.health
         frame = feedback.frame
         device = "--" if frame is None else str(frame.device_id)
@@ -256,7 +261,13 @@ class SafetyControlWindow(QtWidgets.QMainWindow):
             self.tracking_error.setText(f"最大跟踪误差 q16: {maximum:.4f} rad")
         else:
             self.tracking_error.setText("最大跟踪误差 q16: --")
-        self.arm_button.setEnabled(springvr_arm_ready(self.input_mode, feedback))
+        self._refresh_arm_enabled()
+
+    def _refresh_arm_enabled(self) -> None:
+        self.arm_button.setEnabled(
+            not self._estopped
+            and springvr_arm_ready(self.input_mode, self._springvr_feedback)
+        )
 
     def force_close(self) -> None:
         self._allow_close = True
@@ -275,6 +286,7 @@ class ControlStationWindow(QtWidgets.QMainWindow):
         super().__init__()
         self.queues = queues
         self.reducer = DashboardReducer(state)
+        self._last_springvr_feedback: SpringVrFeedback | None = None
         self.setWindowTitle(f"LinkerHand L20 官方仿真控制站 - {state.hand}")
         self.resize(1280, 900)
         central = QtWidgets.QWidget()
@@ -687,6 +699,7 @@ class ControlStationWindow(QtWidgets.QMainWindow):
             self.preview_window.update_camera(frame)
 
     def update_springvr(self, feedback: SpringVrFeedback) -> None:
+        self._last_springvr_feedback = feedback
         preflight = feedback.preflight
 
         def passed(value: bool) -> str:
@@ -889,8 +902,10 @@ class ControlStationWindow(QtWidgets.QMainWindow):
         springvr_arm_enabled = springvr_arm_ready(
             self.reducer.state.input_mode, feedback
         )
-        self.arm_button.setEnabled(springvr_arm_enabled)
-        self.camera_arm_button.setEnabled(springvr_arm_enabled)
+        self.arm_button.setEnabled(springvr_arm_enabled and not self._springvr_estopped)
+        self.camera_arm_button.setEnabled(
+            springvr_arm_enabled and not self._springvr_estopped
+        )
         self.safety_window.update_springvr(feedback)
 
     def _refresh_springvr_control_status(self) -> None:
@@ -906,6 +921,14 @@ class ControlStationWindow(QtWidgets.QMainWindow):
         self._springvr_armed = snapshot.armed
         self._springvr_hold = snapshot.hold
         self._springvr_estopped = snapshot.estopped
+        arm_enabled = (
+            not snapshot.estopped
+            and springvr_arm_ready(
+                self.reducer.state.input_mode, self._last_springvr_feedback
+            )
+        )
+        self.arm_button.setEnabled(arm_enabled)
+        self.camera_arm_button.setEnabled(arm_enabled)
         self._refresh_springvr_control_status()
         self.diagnostics.setText(
             f"映射: {self.reducer.state.mapping_profile}\n"

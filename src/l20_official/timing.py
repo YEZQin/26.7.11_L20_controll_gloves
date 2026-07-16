@@ -63,4 +63,3 @@ class DeadlinePacer:
             self._deadline = now + self.period
         else:
             self._deadline += self.period
-

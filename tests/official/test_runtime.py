@@ -176,6 +176,17 @@ def test_explicit_safety_event_cancels_pending_camera_auto_arm(events) -> None:
     assert decision.command != wanted
 
 
+def test_runtime_ignores_arm_while_estop_is_latched() -> None:
+    runtime = OfficialRuntime(RuntimeConfig(hand="right", input="manual"))
+    runtime._handle_safety_event(SafetyEvent.ESTOP, now=0.0)
+
+    runtime._handle_safety_event(SafetyEvent.ARM, now=0.01)
+
+    decision = runtime.arbiter.tick(0.01)
+    assert decision.estopped
+    assert not decision.armed
+
+
 def test_camera_display_uses_dedicated_dashboard_queue() -> None:
     runtime = OfficialRuntime(
         RuntimeConfig(hand="right", input="camera"),

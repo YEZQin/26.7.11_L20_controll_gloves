@@ -197,6 +197,17 @@ def test_main_and_safety_window_share_arm_gate_and_feedback() -> None:
     assert "0.2500" in window.safety_window.tracking_error.text()
     assert "session_thumb_opposition" in window.safety_window.mapping_status.text()
 
+    window.update_control_state(
+        RuntimeSnapshot(
+            1.0,
+            OfficialCommand20.from_values([255] * 20),
+            estopped=True,
+            input_mode="springvr",
+        )
+    )
+    assert not window.arm_button.isEnabled()
+    assert not window.safety_window.arm_button.isEnabled()
+
     window.close()
     application.processEvents()
     assert window.safety_window.isHidden()
