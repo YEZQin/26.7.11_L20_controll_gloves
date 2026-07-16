@@ -4,7 +4,7 @@
 
 摄像头 + MediaPipe + dex-retargeting 使用方法见 [L20 摄像头遥操使用说明](docs/camera-dex-retargeting-usage.md)。
 
-> **SpringVR 数据手套入口：** [SpringVR 数据手套驱动 L20 仿真操作手册](docs/springvr-glove-teleop-usage.md)。支持一键启动并检查 Miiglove、48 个四元数与七项完整性反馈、张开 → 握拳 → 侧摆校准；**SIMULATION ONLY / HARDWARE OUTPUT DISABLED**。
+> **SpringVR 数据手套入口：** [SpringVR SDK 免校准直映射操作手册](docs/springvr-direct-retarget-usage.md)。默认通过 Miiglove SDK UDP 7652 直接映射，支持一键启动与检查、五指/16 路关节反馈、48 个四元数和可选的一次张开零位；旧的[三动作校准手册](docs/springvr-glove-teleop-usage.md)继续保留。**SIMULATION ONLY / HARDWARE OUTPUT DISABLED**。
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\setup_windows.ps1

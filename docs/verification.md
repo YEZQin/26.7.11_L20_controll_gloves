@@ -1,5 +1,22 @@
 # L20 MuJoCo 平台验证记录
 
+## 2026-07-16 SpringVR SDK 免校准直映射
+
+操作说明见 [SpringVR SDK 免校准直映射操作手册](springvr-direct-retarget-usage.md)。新分支 `codex/springvr-direct-retarget` 默认使用 `--springvr-retarget direct`，Miiglove 仍负责 USB 与厂商姿态解算；L20 直接消费 SDK UDP 7652 的 48 个局部四元数，不要求三动作初始化。旧的 `calibrated` 模式和原分支均保留。
+
+本次软件验证结果：
+
+- `pytest -q`：420 项全部通过；
+- SpringVR 直映射、运行时、启动器和 Qt 专项组合：104 项全部通过；
+- `validate --hand both`：左右手均为 `ok=true`、`mapping=sdk_urdf`、`hardware_output=false`；
+- `git diff --check`：无空白错误；
+- GUI 已以左手、`springvr`、`direct`、SDK 7652 启动，保持未武装，端口由运行时独占监听；
+- 五指汇总、16 路关节条、死区/限位、会话张开零位和折叠的 48 四元数高级视图均有 Qt offscreen 自动化覆盖。
+
+当前实机复查与 2026-07-15 的成功验收状态不同：Windows `Get-PnpDevice -PresentOnly` 没有返回 `VID_7651&PID_7651`，设备管理器仅保留 `CM_PROB_PHANTOM` 的历史 SpringVR/libusb 记录，`libusb0` 为 `Stopped/Manual`。在核验通过的 SDK 目录启动 Miiglove 后，进程正常存在，但 `springvr-listen --count 100 --timeout 1.0` 明确超时。无管理员权限的 `pnputil /scan-devices` 返回 Access denied。由此可将本次阻塞定位在 Windows 当前未枚举 USB 接收器，不能归因于 L20 UDP 解析或直映射；在接收器重新在线前，不声称本次已验证真实手指方向或仿真跟随。2026-07-15 已记录的真实 `device=1/local`、连续 100 帧和约 330–400 FPS 证据仍保留在下节，但不冒充本次现场状态。
+
+平台继续保持 **SIMULATION ONLY / HARDWARE OUTPUT DISABLED**。USB/UDP 恢复、重新检查连接或设置会话零位均不会自动 ARM。
+
 ## 2026-07-15 SpringVR 数据手套仿真遥操
 
 操作与实机待验收清单见 [SpringVR 数据手套驱动 L20 仿真操作手册](springvr-glove-teleop-usage.md)。本次文档与软件验收使用以下精确命令：
