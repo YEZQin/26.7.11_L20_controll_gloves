@@ -15,6 +15,7 @@ class SpringVrAction(str, Enum):
     CAPTURE_FIST = "springvr_capture_fist"
     CAPTURE_SIDE = "springvr_capture_side"
     CAPTURE_OPEN_ZERO = "springvr_capture_open_zero"
+    CAPTURE_THUMB_OPPOSITION = "springvr_capture_thumb_opposition"
     RESET_DIRECT_ZERO = "springvr_reset_direct_zero"
 
 
@@ -57,3 +58,5 @@ class SpringVrFeedback:
     joint_metrics: tuple[SpringVrJointMetric, ...] = ()
     finger_flexion: tuple[float, ...] = ()
     lateral: tuple[float, ...] = ()
+    thumb_alignment_status: str = ""
+    thumb_alignment_message: str = ""

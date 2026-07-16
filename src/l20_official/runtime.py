@@ -252,6 +252,10 @@ class OfficialRuntime:
         self._springvr_zero_next_sample_at: float | None = None
         self._springvr_zero_capturing = False
         self._springvr_zero_message = ""
+        self._springvr_thumb_samples: list[SpringVrFrame] = []
+        self._springvr_thumb_next_sample_at: float | None = None
+        self._springvr_thumb_capturing = False
+        self._springvr_thumb_message = ""
         self._springvr_captured_stages: set[CalibrationStage] = set()
         self._springvr_active_device_id = config.springvr_device_id
         self._springvr_active_coordinate_space: str | None = None
@@ -393,6 +397,9 @@ class OfficialRuntime:
         if selected is SpringVrAction.LAUNCH_CHECK:
             self._handle_safety_event(SafetyEvent.DISARM, now=now)
             self._cancel_springvr_zero("open zero cancelled: connection check started")
+            self._cancel_springvr_thumb(
+                "thumb opposition cancelled: connection check started"
+            )
             launcher = self.springvr_launcher or MiigloveLauncher(self.config.springvr_sdk_root)
             self.springvr_launcher = launcher
             udp_bound = self.springvr_preflight.udp_bound
@@ -418,6 +425,9 @@ class OfficialRuntime:
             self._springvr_calibration_samples = []
             self._springvr_calibration_next_sample_at = None
             self._cancel_springvr_zero("open zero cancelled: UDP recheck started")
+            self._cancel_springvr_thumb(
+                "thumb opposition cancelled: UDP recheck started"
+            )
             self._springvr_active_device_id = self.config.springvr_device_id
             self._springvr_active_coordinate_space = None
             self._springvr_device_candidate = None
@@ -435,6 +445,7 @@ class OfficialRuntime:
                 )
         elif selected in {
             SpringVrAction.CAPTURE_OPEN_ZERO,
+            SpringVrAction.CAPTURE_THUMB_OPPOSITION,
             SpringVrAction.RESET_DIRECT_ZERO,
         }:
             self._handle_safety_event(SafetyEvent.DISARM, now=now)
@@ -447,10 +458,23 @@ class OfficialRuntime:
             self._springvr_zero_samples = []
             self._springvr_zero_next_sample_at = None
             if selected is SpringVrAction.CAPTURE_OPEN_ZERO:
+                self._cancel_springvr_thumb()
                 self._springvr_zero_capturing = True
                 self._springvr_zero_message = "capturing open zero"
+            elif selected is SpringVrAction.CAPTURE_THUMB_OPPOSITION:
+                self._springvr_zero_capturing = False
+                if self.springvr_direct_retargeter.neutral_source != "session_open_zero":
+                    self._springvr_thumb_message = (
+                        "thumb opposition requires session open zero first"
+                    )
+                    return
+                self._springvr_thumb_samples = []
+                self._springvr_thumb_next_sample_at = None
+                self._springvr_thumb_capturing = True
+                self._springvr_thumb_message = "capturing held thumb opposition"
             else:
                 self._springvr_zero_capturing = False
+                self._cancel_springvr_thumb()
                 self.springvr_direct_retargeter.reset_sdk_default()
                 self._springvr_direct_result = None
                 self.springvr_command = self.safe_command
@@ -611,6 +635,59 @@ class OfficialRuntime:
         if was_capturing and message:
             self._springvr_zero_message = message
 
+    def _capture_springvr_thumb_frames(self, frames: list[SpringVrFrame]) -> None:
+        direct = self.springvr_direct_retargeter
+        if not self._springvr_thumb_capturing or direct is None or not frames:
+            return
+        for frame in frames:
+            next_sample_at = self._springvr_thumb_next_sample_at
+            if next_sample_at is not None and frame.received_at < next_sample_at and not math.isclose(
+                frame.received_at,
+                next_sample_at,
+                rel_tol=1e-9,
+                abs_tol=1e-9,
+            ):
+                continue
+            self._springvr_thumb_samples.append(frame)
+            if next_sample_at is None:
+                self._springvr_thumb_next_sample_at = (
+                    frame.received_at + SPRINGVR_CALIBRATION_SAMPLE_PERIOD_SECONDS
+                )
+            else:
+                elapsed = max(0.0, frame.received_at - next_sample_at)
+                periods = (
+                    math.floor(elapsed / SPRINGVR_CALIBRATION_SAMPLE_PERIOD_SECONDS)
+                    + 1
+                )
+                self._springvr_thumb_next_sample_at = (
+                    next_sample_at
+                    + periods * SPRINGVR_CALIBRATION_SAMPLE_PERIOD_SECONDS
+                )
+            if len(self._springvr_thumb_samples) >= 30:
+                break
+        if len(self._springvr_thumb_samples) < 30:
+            return
+        samples = tuple(self._springvr_thumb_samples[:30])
+        self._springvr_thumb_samples = []
+        self._springvr_thumb_next_sample_at = None
+        self._springvr_thumb_capturing = False
+        try:
+            direct.apply_thumb_opposition(samples)
+        except ValueError as exc:
+            self._springvr_thumb_message = f"thumb opposition failed: {exc}"
+        else:
+            self._springvr_thumb_message = (
+                "thumb opposition applied for this session"
+            )
+
+    def _cancel_springvr_thumb(self, message: str = "") -> None:
+        was_capturing = self._springvr_thumb_capturing
+        self._springvr_thumb_samples = []
+        self._springvr_thumb_next_sample_at = None
+        self._springvr_thumb_capturing = False
+        if was_capturing and message:
+            self._springvr_thumb_message = message
+
     def _springvr_can_arm(self) -> bool:
         health = self.springvr_health.snapshot(self._springvr_last_wall_now)
         preflight = self.springvr_preflight
@@ -769,6 +846,9 @@ class OfficialRuntime:
             self._springvr_calibration_samples = []
             self._springvr_calibration_next_sample_at = None
             self._cancel_springvr_zero("open zero failed: UDP stream became stale")
+            self._cancel_springvr_thumb(
+                "thumb opposition failed: UDP stream became stale"
+            )
             self._handle_safety_event(SafetyEvent.DISARM, now=now)
             disarmed_for_stale = True
         if receiver is not None:
@@ -857,6 +937,9 @@ class OfficialRuntime:
                             continue
                     expected_device = frame.device_id
                 if frame.device_id != expected_device:
+                    self._cancel_springvr_thumb(
+                        "thumb opposition failed: device_id changed"
+                    )
                     self.springvr_health.reject(
                         f"SpringVR device {frame.device_id} does not match {expected_device}"
                     )
@@ -864,6 +947,9 @@ class OfficialRuntime:
                 if self._springvr_active_coordinate_space is None:
                     self._springvr_active_coordinate_space = frame.coordinate_space
                 elif frame.coordinate_space != self._springvr_active_coordinate_space:
+                    self._cancel_springvr_thumb(
+                        "thumb opposition failed: coordinate space changed"
+                    )
                     self.springvr_health.reject(
                         "SpringVR coordinate space does not match the locked stream"
                     )
@@ -887,6 +973,7 @@ class OfficialRuntime:
                 accepted_frames.append(frame)
         self._capture_springvr_frames(accepted_frames)
         self._capture_springvr_zero_frames(accepted_frames)
+        self._capture_springvr_thumb_frames(accepted_frames)
         if accepted_frames:
             frame = accepted_frames[-1]
             self.springvr_frame = frame
@@ -934,6 +1021,9 @@ class OfficialRuntime:
             self._springvr_calibration_samples = []
             self._springvr_calibration_next_sample_at = None
             self._cancel_springvr_zero("open zero failed: UDP stream became stale")
+            self._cancel_springvr_thumb(
+                "thumb opposition failed: UDP stream became stale"
+            )
             self._handle_safety_event(SafetyEvent.DISARM, now=now)
         self._springvr_was_stale = stale
 
@@ -978,6 +1068,15 @@ class OfficialRuntime:
                     else "sdk_default"
                 )
             )
+            thumb_alignment_status = (
+                "capturing"
+                if self._springvr_thumb_capturing
+                else (
+                    self.springvr_direct_retargeter.thumb_alignment_source
+                    if self.springvr_direct_retargeter is not None
+                    else "hand_default"
+                )
+            )
         else:
             result = None
             mapping_ready = self.springvr_calibration is not None
@@ -989,6 +1088,7 @@ class OfficialRuntime:
                 "calibration ready" if mapping_ready else "calibration required"
             )
             zero_status = ""
+            thumb_alignment_status = ""
         target_q16 = tuple(self.mapper.to_q16(self.springvr_command).values())
         return SpringVrFeedback(
             preflight,
@@ -1008,6 +1108,8 @@ class OfficialRuntime:
             joint_metrics=result.joints if result is not None else (),
             finger_flexion=result.finger_flexion if result is not None else (),
             lateral=result.lateral if result is not None else (),
+            thumb_alignment_status=thumb_alignment_status,
+            thumb_alignment_message=self._springvr_thumb_message,
         )
 
     def _poll_replay(self, now: float) -> None:

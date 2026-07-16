@@ -160,6 +160,10 @@ def _axis_angle_x(angle: float) -> tuple[float, float, float, float]:
     return (math.sin(angle / 2.0), 0.0, 0.0, math.cos(angle / 2.0))
 
 
+def _axis_angle_y(angle: float) -> tuple[float, float, float, float]:
+    return (0.0, math.sin(angle / 2.0), 0.0, math.cos(angle / 2.0))
+
+
 def _moving_selected_rotations(angle: float) -> tuple[tuple[float, float, float, float], ...]:
     rotations = list((IDENTITY,) * 48)
     rotation = _axis_angle_x(angle)
@@ -1062,6 +1066,68 @@ def test_direct_reset_zero_disarms_and_restores_sdk_default() -> None:
     assert feedback.zero_status == "sdk_default"
     assert "restored" in feedback.zero_message
     assert not runtime.arbiter.armed
+
+
+def test_thumb_confirmation_disarms_and_applies_after_open_zero() -> None:
+    runtime = OfficialRuntime(
+        RuntimeConfig(
+            hand="right",
+            input="springvr",
+            springvr_launch=False,
+            springvr_device_id=2,
+        ),
+        springvr_receiver=FakeReceiver(),
+    )
+    direct = runtime.springvr_direct_retargeter
+    assert direct is not None
+    direct.apply_open_zero(
+        [_frame(counter=index + 1, received_at=1.0 + index * 0.04) for index in range(30)]
+    )
+    runtime.arbiter.arm(now=0.0)
+
+    runtime._handle_springvr_action(
+        SpringVrAction.CAPTURE_THUMB_OPPOSITION, now=0.01
+    )
+
+    assert not runtime.arbiter.armed
+    assert runtime._springvr_feedback(wall_now=1.0).thumb_alignment_status == "capturing"
+    rotations = list((IDENTITY,) * 48)
+    rotations[18] = _axis_angle_y(0.7)
+    runtime._capture_springvr_thumb_frames(
+        [
+            _frame(
+                rotations=tuple(rotations),
+                counter=100 + index,
+                received_at=3.0 + index * 0.04,
+            )
+            for index in range(30)
+        ]
+    )
+    feedback = runtime._springvr_feedback(wall_now=4.2)
+
+    assert direct.thumb_alignment_source == "session_thumb_opposition"
+    assert feedback.thumb_alignment_status == "session_thumb_opposition"
+    assert "applied" in feedback.thumb_alignment_message
+    assert not runtime.arbiter.armed
+
+
+def test_thumb_confirmation_requires_open_zero_and_preserves_default_axis() -> None:
+    runtime = OfficialRuntime(
+        RuntimeConfig(input="springvr", springvr_launch=False),
+        springvr_receiver=FakeReceiver(),
+    )
+    direct = runtime.springvr_direct_retargeter
+    assert direct is not None
+    previous = direct.thumb_opposition_axis
+
+    runtime._handle_springvr_action(
+        SpringVrAction.CAPTURE_THUMB_OPPOSITION, now=0.0
+    )
+
+    feedback = runtime._springvr_feedback(wall_now=0.0)
+    assert not runtime._springvr_thumb_capturing
+    assert direct.thumb_opposition_axis == previous
+    assert "open zero" in feedback.thumb_alignment_message
 
 
 def test_direct_open_zero_is_cancelled_without_replacing_reference_when_stream_stales() -> None:
