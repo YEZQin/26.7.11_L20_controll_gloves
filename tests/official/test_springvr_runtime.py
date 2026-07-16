@@ -1064,6 +1064,35 @@ def test_direct_reset_zero_disarms_and_restores_sdk_default() -> None:
     assert not runtime.arbiter.armed
 
 
+def test_direct_open_zero_is_cancelled_without_replacing_reference_when_stream_stales() -> None:
+    receiver = FakeReceiver([_frame(counter=1, received_at=1.0)])
+    runtime = OfficialRuntime(
+        RuntimeConfig(
+            input="springvr",
+            springvr_launch=False,
+            springvr_device_id=2,
+        ),
+        springvr_receiver=receiver,
+    )
+    runtime._poll_springvr(now=0.0, wall_now=1.0)
+    runtime._handle_springvr_action(SpringVrAction.CAPTURE_OPEN_ZERO, now=0.01)
+    for index in range(5):
+        timestamp = 1.04 + index * 0.04
+        receiver.frames.append(_frame(counter=index + 2, received_at=timestamp))
+        runtime._poll_springvr(now=0.02 + index * 0.001, wall_now=timestamp)
+
+    runtime._poll_springvr(now=0.1, wall_now=1.40)
+    feedback = runtime._springvr_feedback(wall_now=1.40)
+
+    assert runtime.springvr_direct_retargeter is not None
+    assert runtime.springvr_direct_retargeter.neutral_source == "sdk_default"
+    assert not runtime._springvr_zero_capturing
+    assert runtime._springvr_zero_samples == []
+    assert feedback.zero_status == "sdk_default"
+    assert "stale" in feedback.zero_message
+    assert not runtime.arbiter.armed
+
+
 def test_direct_zero_actions_are_rejected_in_calibrated_mode() -> None:
     runtime = OfficialRuntime(
         RuntimeConfig(
