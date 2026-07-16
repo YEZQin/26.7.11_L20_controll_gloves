@@ -238,6 +238,10 @@ class OfficialRuntime:
         self.springvr_calibration_session: SpringVrCalibrationSession | None = None
         self._springvr_calibration_samples: list[SpringVrFrame] = []
         self._springvr_calibration_next_sample_at: float | None = None
+        self._springvr_zero_samples: list[SpringVrFrame] = []
+        self._springvr_zero_next_sample_at: float | None = None
+        self._springvr_zero_capturing = False
+        self._springvr_zero_message = ""
         self._springvr_captured_stages: set[CalibrationStage] = set()
         self._springvr_active_device_id = config.springvr_device_id
         self._springvr_active_coordinate_space: str | None = None
@@ -378,6 +382,7 @@ class OfficialRuntime:
         selected = SpringVrAction(action)
         if selected is SpringVrAction.LAUNCH_CHECK:
             self._handle_safety_event(SafetyEvent.DISARM, now=now)
+            self._cancel_springvr_zero("open zero cancelled: connection check started")
             launcher = self.springvr_launcher or MiigloveLauncher(self.config.springvr_sdk_root)
             self.springvr_launcher = launcher
             udp_bound = self.springvr_preflight.udp_bound
@@ -402,6 +407,7 @@ class OfficialRuntime:
             self.springvr_health.reset_session()
             self._springvr_calibration_samples = []
             self._springvr_calibration_next_sample_at = None
+            self._cancel_springvr_zero("open zero cancelled: UDP recheck started")
             self._springvr_active_device_id = self.config.springvr_device_id
             self._springvr_active_coordinate_space = None
             self._springvr_device_candidate = None
@@ -417,6 +423,28 @@ class OfficialRuntime:
                 self.springvr_preflight = self._with_preflight_message(
                     self.springvr_preflight, "等待有效姿态帧"
                 )
+        elif selected in {
+            SpringVrAction.CAPTURE_OPEN_ZERO,
+            SpringVrAction.RESET_DIRECT_ZERO,
+        }:
+            self._handle_safety_event(SafetyEvent.DISARM, now=now)
+            if (
+                self.config.springvr_retarget != "direct"
+                or self.springvr_direct_retargeter is None
+            ):
+                self._springvr_zero_message = "direct mode only"
+                return
+            self._springvr_zero_samples = []
+            self._springvr_zero_next_sample_at = None
+            if selected is SpringVrAction.CAPTURE_OPEN_ZERO:
+                self._springvr_zero_capturing = True
+                self._springvr_zero_message = "capturing open zero"
+            else:
+                self._springvr_zero_capturing = False
+                self.springvr_direct_retargeter.reset_sdk_default()
+                self._springvr_direct_result = None
+                self.springvr_command = self.safe_command
+                self._springvr_zero_message = "SDK default restored"
         elif selected is SpringVrAction.CAPTURE_OPEN:
             self._handle_safety_event(SafetyEvent.DISARM, now=now)
             self.springvr_calibration = None
@@ -520,6 +548,58 @@ class OfficialRuntime:
                 self.springvr_preflight,
                 f"SpringVR {stage.value} calibration failed: {exc}",
             )
+
+    def _capture_springvr_zero_frames(self, frames: list[SpringVrFrame]) -> None:
+        direct = self.springvr_direct_retargeter
+        if not self._springvr_zero_capturing or direct is None or not frames:
+            return
+        for frame in frames:
+            next_sample_at = self._springvr_zero_next_sample_at
+            if next_sample_at is not None:
+                if frame.received_at < next_sample_at and not math.isclose(
+                    frame.received_at,
+                    next_sample_at,
+                    rel_tol=1e-9,
+                    abs_tol=1e-9,
+                ):
+                    continue
+            self._springvr_zero_samples.append(frame)
+            if next_sample_at is None:
+                self._springvr_zero_next_sample_at = (
+                    frame.received_at + SPRINGVR_CALIBRATION_SAMPLE_PERIOD_SECONDS
+                )
+            else:
+                elapsed = max(0.0, frame.received_at - next_sample_at)
+                periods = (
+                    math.floor(elapsed / SPRINGVR_CALIBRATION_SAMPLE_PERIOD_SECONDS)
+                    + 1
+                )
+                self._springvr_zero_next_sample_at = (
+                    next_sample_at
+                    + periods * SPRINGVR_CALIBRATION_SAMPLE_PERIOD_SECONDS
+                )
+            if len(self._springvr_zero_samples) >= 30:
+                break
+        if len(self._springvr_zero_samples) < 30:
+            return
+        samples = tuple(self._springvr_zero_samples[:30])
+        self._springvr_zero_samples = []
+        self._springvr_zero_next_sample_at = None
+        self._springvr_zero_capturing = False
+        try:
+            direct.apply_open_zero(samples)
+        except ValueError as exc:
+            self._springvr_zero_message = f"open zero failed: {exc}"
+        else:
+            self._springvr_zero_message = "open zero applied for this session"
+
+    def _cancel_springvr_zero(self, message: str = "") -> None:
+        was_capturing = self._springvr_zero_capturing
+        self._springvr_zero_samples = []
+        self._springvr_zero_next_sample_at = None
+        self._springvr_zero_capturing = False
+        if was_capturing and message:
+            self._springvr_zero_message = message
 
     def _springvr_can_arm(self) -> bool:
         health = self.springvr_health.snapshot(self._springvr_last_wall_now)
@@ -678,6 +758,7 @@ class OfficialRuntime:
         ):
             self._springvr_calibration_samples = []
             self._springvr_calibration_next_sample_at = None
+            self._cancel_springvr_zero("open zero failed: UDP stream became stale")
             self._handle_safety_event(SafetyEvent.DISARM, now=now)
             disarmed_for_stale = True
         if receiver is not None:
@@ -795,6 +876,7 @@ class OfficialRuntime:
                     continue
                 accepted_frames.append(frame)
         self._capture_springvr_frames(accepted_frames)
+        self._capture_springvr_zero_frames(accepted_frames)
         if accepted_frames:
             frame = accepted_frames[-1]
             self.springvr_frame = frame
@@ -841,6 +923,7 @@ class OfficialRuntime:
         if stale and not self._springvr_was_stale and not disarmed_for_stale:
             self._springvr_calibration_samples = []
             self._springvr_calibration_next_sample_at = None
+            self._cancel_springvr_zero("open zero failed: UDP stream became stale")
             self._handle_safety_event(SafetyEvent.DISARM, now=now)
         self._springvr_was_stale = stale
 
@@ -877,9 +960,13 @@ class OfficialRuntime:
                 else "waiting for a valid SDK pose frame"
             )
             zero_status = (
-                self.springvr_direct_retargeter.neutral_source
-                if self.springvr_direct_retargeter is not None
-                else "sdk_default"
+                "capturing"
+                if self._springvr_zero_capturing
+                else (
+                    self.springvr_direct_retargeter.neutral_source
+                    if self.springvr_direct_retargeter is not None
+                    else "sdk_default"
+                )
             )
         else:
             result = None
@@ -907,6 +994,7 @@ class OfficialRuntime:
             mapping_ready=mapping_ready,
             mapping_message=mapping_message,
             zero_status=zero_status,
+            zero_message=self._springvr_zero_message,
             joint_metrics=result.joints if result is not None else (),
             finger_flexion=result.finger_flexion if result is not None else (),
             lateral=result.lateral if result is not None else (),

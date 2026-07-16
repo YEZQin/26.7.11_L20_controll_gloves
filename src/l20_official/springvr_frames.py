@@ -14,6 +14,8 @@ class SpringVrAction(str, Enum):
     CAPTURE_OPEN = "springvr_capture_open"
     CAPTURE_FIST = "springvr_capture_fist"
     CAPTURE_SIDE = "springvr_capture_side"
+    CAPTURE_OPEN_ZERO = "springvr_capture_open_zero"
+    RESET_DIRECT_ZERO = "springvr_reset_direct_zero"
 
 
 @dataclass(frozen=True, slots=True)

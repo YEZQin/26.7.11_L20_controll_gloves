@@ -1010,6 +1010,77 @@ def test_guided_actions_capture_open_fist_side_and_persist_calibration(
     assert target.read_bytes() == saved
 
 
+def test_direct_open_zero_disarms_samples_one_second_and_applies_session_reference() -> None:
+    receiver = FakeReceiver([_frame(counter=1, received_at=1.0)])
+    runtime = OfficialRuntime(
+        RuntimeConfig(
+            hand="right",
+            input="springvr",
+            springvr_launch=False,
+            springvr_device_id=2,
+        ),
+        springvr_receiver=receiver,
+    )
+    runtime.springvr_preflight = SpringVrPreflight(
+        True, True, "driver=1", True, False, True, "ok", "abc"
+    )
+    runtime._poll_springvr(now=0.0, wall_now=1.0)
+    runtime._handle_safety_event(SafetyEvent.ARM, now=0.01)
+    assert runtime.arbiter.armed
+
+    runtime._handle_springvr_action(SpringVrAction.CAPTURE_OPEN_ZERO, now=0.02)
+
+    assert not runtime.arbiter.armed
+    assert runtime._springvr_feedback(wall_now=1.0).zero_status == "capturing"
+    for index in range(30):
+        timestamp = 1.04 + index * 0.04
+        receiver.frames.append(_frame(counter=index + 2, received_at=timestamp))
+        runtime._poll_springvr(now=0.1 + index * 0.001, wall_now=timestamp)
+    feedback = runtime._springvr_feedback(wall_now=2.2)
+
+    assert runtime.springvr_direct_retargeter is not None
+    assert runtime.springvr_direct_retargeter.neutral_source == "session_open_zero"
+    assert feedback.zero_status == "session_open_zero"
+    assert "applied" in feedback.zero_message
+    assert not runtime.arbiter.armed
+
+
+def test_direct_reset_zero_disarms_and_restores_sdk_default() -> None:
+    runtime = OfficialRuntime(
+        RuntimeConfig(input="springvr", springvr_launch=False),
+        springvr_receiver=FakeReceiver(),
+    )
+    assert runtime.springvr_direct_retargeter is not None
+    runtime.springvr_direct_retargeter.apply_open_zero(
+        [_frame(counter=index + 1, received_at=1.0 + index * 0.04) for index in range(30)]
+    )
+
+    runtime._handle_springvr_action(SpringVrAction.RESET_DIRECT_ZERO, now=0.0)
+
+    assert runtime.springvr_direct_retargeter.neutral_source == "sdk_default"
+    feedback = runtime._springvr_feedback(wall_now=0.0)
+    assert feedback.zero_status == "sdk_default"
+    assert "restored" in feedback.zero_message
+    assert not runtime.arbiter.armed
+
+
+def test_direct_zero_actions_are_rejected_in_calibrated_mode() -> None:
+    runtime = OfficialRuntime(
+        RuntimeConfig(
+            input="springvr",
+            springvr_launch=False,
+            springvr_retarget="calibrated",
+        ),
+        springvr_receiver=FakeReceiver(),
+    )
+
+    runtime._handle_springvr_action(SpringVrAction.CAPTURE_OPEN_ZERO, now=0.0)
+
+    feedback = runtime._springvr_feedback(wall_now=0.0)
+    assert "direct mode only" in feedback.zero_message
+    assert runtime.springvr_calibration_stage is None
+
+
 def test_guided_calibration_samples_high_rate_stream_at_human_scale(monkeypatch) -> None:
     captures: list[tuple[CalibrationStage, tuple[SpringVrFrame, ...]]] = []
 

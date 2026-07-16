@@ -259,6 +259,8 @@ def test_frame_control_values_are_exact_and_preflight_is_immutable() -> None:
         "springvr_capture_open",
         "springvr_capture_fist",
         "springvr_capture_side",
+        "springvr_capture_open_zero",
+        "springvr_reset_direct_zero",
     )
     preflight = SpringVrPreflight(False, False, "", False, False, False, "", "")
     with pytest.raises(FrozenInstanceError):
