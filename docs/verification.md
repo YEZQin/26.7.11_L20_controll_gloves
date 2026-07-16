@@ -6,8 +6,8 @@
 
 本次软件验收结果：
 
-- 变更相关专项：143 项全部通过；
-- 全项目：442 项全部通过；
+- 变更相关专项：144 项全部通过；
+- 全项目：443 项全部通过；
 - `validate --hand both`：左右手均为 `ok=true`、`mapping=sdk_urdf`、`hardware_output=false`；
 - `git diff --check`：无空白错误；
 - SpringVR 命令斜率由 600 提高为 6000 raw/s，0–255 完整行程为 22 个 2 ms 控制步（约 44 ms）；
