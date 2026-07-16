@@ -17,6 +17,14 @@ class SpringVrAction(str, Enum):
 
 
 @dataclass(frozen=True, slots=True)
+class SpringVrJointMetric:
+    name: str
+    normalized: float
+    deadzone: bool
+    saturated: bool
+
+
+@dataclass(frozen=True, slots=True)
 class SpringVrPreflight:
     sdk_ok: bool
     usb_ok: bool
