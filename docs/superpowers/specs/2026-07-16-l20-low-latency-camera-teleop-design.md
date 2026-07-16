@@ -1,6 +1,6 @@
 # L20 Low-Latency Camera Teleoperation Design
 
-Date: 2026-07-16  
+Date: 2026-07-16
 Status: approved by the user on 2026-07-16
 
 ## Goal
@@ -98,4 +98,3 @@ Tests must prove:
 The final manual acceptance is visual: a live hand should feel more immediate
 without renewed high-speed oscillation when held still or fully open. Automated
 tests do not claim to replace this operator perception check.
-
