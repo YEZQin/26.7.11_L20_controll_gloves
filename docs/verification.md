@@ -1,5 +1,32 @@
 # L20 MuJoCo 平台验证记录
 
+## 2026-07-16 SpringVR 低延迟、拇指展开与独立安全窗
+
+基线可用版本继续保存在 `codex/springvr-direct-retarget`；本次改进位于 `codex/springvr-fast-thumb-safety-panel`。Miiglove 仍是唯一 USB 读取者，L20 只消费 SDK UDP，平台仍为 **SIMULATION ONLY / HARDWARE OUTPUT DISABLED**。
+
+本次软件验收结果：
+
+- 变更相关专项：143 项全部通过；
+- 全项目：442 项全部通过；
+- `validate --hand both`：左右手均为 `ok=true`、`mapping=sdk_urdf`、`hardware_output=false`；
+- `git diff --check`：无空白错误；
+- SpringVR 命令斜率由 600 提高为 6000 raw/s，0–255 完整行程为 22 个 2 ms 控制步（约 44 ms）；
+- 实际标准无接触阶跃复测选择 `kp=20、damping=0.7`，代表关节 T90 最大 66 ms、最大过冲约 3.5%，均满足 T90 小于 80 ms 和过冲小于 5%；
+- 实时循环改为墙钟增量和截止时间调度，计算时间不再叠加固定 2 ms 休眠；暂停恢复后的平滑增量封顶 20 ms；
+- 张开同步后 16 路等于官方“张开”预设，左右手 `thumb_joint0` 都约为 `-0.297 rad`；拇指对掌确认、跨度不足原子保留、陈旧流/设备/坐标变化取消均有自动化覆盖；
+- 独立安全窗的六个事件、共享 ARM 准入、默认置顶、隐藏/重开、主窗联动关闭、最大 q16 误差均通过 Qt offscreen 测试。
+
+现场一键自检命令：
+
+```powershell
+.\.venv\Scripts\python.exe -m l20_official springvr-check `
+  --sdk-root 'D:\yezq\Spring_SDK' --host 0.0.0.0 --port 7652 --launch
+```
+
+本次执行得到 SDK 指纹 `0CA3315F9499FFD3811128F0D3B3076E4EACFC559C28BBC8024DB9D26E78418F`，SDK 校验和 UDP 绑定通过，但 Windows 当前把 `USB\VID_7651&PID_7651\20873299324D` 标为 `CM_PROB_PHANTOM`，`pnputil /enum-devices /connected` 也没有发现在线实例，`libusb0` 为 `Stopped/Manual`。启动器因此按安全规则未启动 Miiglove，100 帧 UDP 现场复验不能在该硬件状态下执行。这个结果与本线程稍早捕获到的真实 `device=1/local` 连续 500 帧不同，说明接收器在最终验收时已从 Windows 当前会话离线；不把软件回归冒充为本次真实拇指动作验收。
+
+可视化检查实际启动了主数据窗口和独立安全窗口；Windows 随后弹出 Python 网络防火墙许可框。验收没有放行或修改防火墙，测试进程已全部关闭。界面结构、按钮动作和关闭行为以 23 项 Qt 自动化结果为准。
+
 ## 2026-07-16 SpringVR SDK 免校准直映射
 
 操作说明见 [SpringVR SDK 免校准直映射操作手册](springvr-direct-retarget-usage.md)。新分支 `codex/springvr-direct-retarget` 默认使用 `--springvr-retarget direct`，Miiglove 仍负责 USB 与厂商姿态解算；L20 直接消费 SDK UDP 7652 的 48 个局部四元数，不要求三动作初始化。旧的 `calibrated` 模式和原分支均保留。
