@@ -41,6 +41,8 @@ from .tactile import ContactSample, SimulatedTactileSource, TactileFrame, Tactil
 SPRINGVR_AUTO_DEVICE_CONFIRMATION_FRAMES = 3
 SPRINGVR_AUTO_DEVICE_MAX_GAP_SECONDS = 0.150
 SPRINGVR_CALIBRATION_SAMPLE_PERIOD_SECONDS = 1.0 / 30.0
+DEFAULT_COMMAND_SMOOTHING_RATE = 600.0
+CAMERA_COMMAND_SMOOTHING_RATE = 3000.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -167,7 +169,11 @@ class OfficialRuntime:
         self.mapper = OfficialL20Mapper.for_hand(config.hand)
         self.safe_command = OfficialCommand20.from_values([255] * 20)
         self.arbiter = ControlArbiter(self.safe_command)
-        smoothing_rate = 1800.0 if config.input == "camera" else 600.0
+        smoothing_rate = (
+            CAMERA_COMMAND_SMOOTHING_RATE
+            if config.input == "camera"
+            else DEFAULT_COMMAND_SMOOTHING_RATE
+        )
         self.smoother = CommandSmoother(
             self.safe_command, max_delta_per_second=smoothing_rate
         )

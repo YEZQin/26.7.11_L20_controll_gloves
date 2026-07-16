@@ -6,7 +6,13 @@ from queue import Queue
 import numpy as np
 import pytest
 
-from l20_official.runtime import OfficialRuntime, RuntimeConfig, RuntimeQueues
+from l20_official.runtime import (
+    CAMERA_COMMAND_SMOOTHING_RATE,
+    DEFAULT_COMMAND_SMOOTHING_RATE,
+    OfficialRuntime,
+    RuntimeConfig,
+    RuntimeQueues,
+)
 from l20_official.camera_frames import CameraDiagnostics, CameraDisplayFrame
 from l20_official.camera_teleop import CameraWorkerUpdate
 from l20_official.frames import SafetyEvent, SourceFrame
@@ -85,13 +91,35 @@ def test_camera_runtime_uses_low_latency_smoothing_without_changing_manual_mode(
     )
     manual = OfficialRuntime(RuntimeConfig(hand="right", input="manual"))
 
-    assert camera.smoother.max_delta_per_second == 1800.0
-    assert manual.smoother.max_delta_per_second == 600.0
+    assert CAMERA_COMMAND_SMOOTHING_RATE == 3000.0
+    assert DEFAULT_COMMAND_SMOOTHING_RATE == 600.0
+    assert camera.smoother.max_delta_per_second == CAMERA_COMMAND_SMOOTHING_RATE
+    assert manual.smoother.max_delta_per_second == DEFAULT_COMMAND_SMOOTHING_RATE
 
     target = OfficialCommand20.from_values([0] * 20)
-    for _ in range(72):
+    for _ in range(43):
         response = camera.smoother.apply(target, dt=0.002)
     assert response == target
+
+
+@pytest.mark.parametrize("mode", ["manual", "glove", "ros2", "springvr"])
+def test_non_camera_live_modes_keep_the_stable_smoothing_rate(mode: str) -> None:
+    runtime = OfficialRuntime(
+        RuntimeConfig(hand="right", input=mode),
+        camera_target=lambda *_args: None,
+    )
+
+    assert runtime.smoother.max_delta_per_second == DEFAULT_COMMAND_SMOOTHING_RATE
+
+
+def test_replay_keeps_the_stable_smoothing_rate() -> None:
+    path = Path(__file__).parents[2] / "data" / "glove_sample.jsonl"
+    runtime = OfficialRuntime(
+        RuntimeConfig(hand="right", input="replay", replay_path=path),
+        camera_target=lambda *_args: None,
+    )
+
+    assert runtime.smoother.max_delta_per_second == DEFAULT_COMMAND_SMOOTHING_RATE
 
 
 @pytest.mark.parametrize(
