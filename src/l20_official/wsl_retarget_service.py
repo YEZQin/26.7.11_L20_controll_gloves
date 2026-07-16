@@ -23,6 +23,9 @@ from .retarget_geometry import (
 )
 
 
+CAMERA_LOW_PASS_ALPHA = 0.35
+
+
 class ProtocolError(ValueError):
     """A request or optimizer response cannot safely drive the hand."""
 
@@ -62,6 +65,10 @@ def load_vector_config(hand: str, project_root: Path) -> dict[str, Any]:
     config = raw.get("retargeting")
     if not isinstance(config, dict) or config.get("type") != "vector":
         raise ValueError(f"{path} must contain a vector retargeting configuration")
+    if config.get("low_pass_alpha") != CAMERA_LOW_PASS_ALPHA:
+        raise ValueError(
+            f"retarget config low_pass_alpha must be {CAMERA_LOW_PASS_ALPHA}"
+        )
     expected = tuple(SDK_URDF_JOINT_TO_SLOT)
     if tuple(config.get("target_joint_names", ())) != expected:
         raise ValueError("retarget config must target the exact official q16 order")

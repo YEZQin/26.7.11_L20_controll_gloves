@@ -71,6 +71,6 @@
       ]
     ],
     "scaling_factor": 1,
-    "low_pass_alpha": 0.2
+    "low_pass_alpha": 0.35
   }
 }
