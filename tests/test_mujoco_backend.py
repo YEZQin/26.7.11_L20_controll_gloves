@@ -46,6 +46,71 @@ def test_mujoco_backend_rejects_missing_and_non_finite_targets():
         backend.shutdown()
 
 
+def test_custom_dynamics_reach_mujoco_model_arrays():
+    backend = MujocoBackend("right", position_kp=20.0, joint_damping=0.5)
+    backend.load()
+    try:
+        assert backend.position_kp == pytest.approx(20.0)
+        assert backend.joint_damping == pytest.approx(0.5)
+        assert backend.model.dof_damping == pytest.approx(0.5)
+        assert backend.model.actuator_gainprm[:, 0] == pytest.approx(20.0)
+        assert backend.model.actuator_biasprm[:, 1] == pytest.approx(-20.0)
+    finally:
+        backend.shutdown()
+
+
+def test_springvr_dynamics_reach_ninety_percent_with_low_overshoot():
+    hand = "right"
+    model = validate_l20_model(urdf_path(hand))
+    base_q21 = {
+        name: min(joint.upper, max(joint.lower, 0.0))
+        for name, joint in model.revolute.items()
+    }
+    target_q21 = dict(base_q21)
+    target_q21.update(
+        {"thumb_joint0": -0.2, "index_joint1": 0.4, "middle_joint1": 0.4}
+    )
+    backend = MujocoBackend(hand, position_kp=20.0, joint_damping=0.7)
+    backend.load()
+    try:
+        for _ in range(500):
+            backend.command(base_q21)
+            backend.step()
+        initial = backend.get_state().positions
+        representative = ("thumb_joint0", "index_joint1", "middle_joint1")
+        t90: dict[str, float] = {}
+        maximum_overshoot = 0.0
+        for step in range(100):
+            backend.command(target_q21)
+            backend.step()
+            positions = backend.get_state().positions
+            for name in representative:
+                travel = target_q21[name] - initial[name]
+                progress = (positions[name] - initial[name]) / travel
+                if name not in t90 and progress >= 0.9:
+                    t90[name] = (step + 1) * backend.time_step
+                maximum_overshoot = max(maximum_overshoot, progress - 1.0)
+        assert set(t90) == set(representative)
+        assert max(t90.values()) <= 0.080
+        assert maximum_overshoot <= 0.05
+    finally:
+        backend.shutdown()
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "message"),
+    (
+        ({"position_kp": 0.0}, "position_kp"),
+        ({"position_kp": math.inf}, "position_kp"),
+        ({"joint_damping": 0.0}, "joint_damping"),
+        ({"joint_damping": math.nan}, "joint_damping"),
+    ),
+)
+def test_mujoco_backend_rejects_invalid_dynamics(kwargs, message):
+    with pytest.raises(ValueError, match=message):
+        MujocoBackend("right", **kwargs)
+
+
 def test_base_mesh_collision_is_disabled_to_prevent_mount_interpenetration():
     backend, _, _ = backend_and_pose("right")
     backend.load()

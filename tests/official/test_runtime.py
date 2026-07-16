@@ -9,6 +9,7 @@ import pytest
 from l20_official.runtime import (
     CAMERA_COMMAND_SMOOTHING_RATE,
     DEFAULT_COMMAND_SMOOTHING_RATE,
+    SPRINGVR_COMMAND_SMOOTHING_RATE,
     OfficialRuntime,
     RuntimeConfig,
     RuntimeQueues,
@@ -102,7 +103,26 @@ def test_camera_runtime_uses_low_latency_smoothing_without_changing_manual_mode(
     assert response == target
 
 
-@pytest.mark.parametrize("mode", ["manual", "glove", "ros2", "springvr"])
+def test_springvr_uses_fast_smoothing_and_backend_dynamics() -> None:
+    springvr = OfficialRuntime(
+        RuntimeConfig(hand="right", input="springvr"),
+        camera_target=lambda *_args: None,
+    )
+
+    assert SPRINGVR_COMMAND_SMOOTHING_RATE == 6000.0
+    assert springvr.smoother.max_delta_per_second == SPRINGVR_COMMAND_SMOOTHING_RATE
+    assert springvr.backend.position_kp == 20.0
+    assert springvr.backend.joint_damping == 0.7
+
+    target = OfficialCommand20.from_values([0] * 20)
+    for _ in range(21):
+        response = springvr.smoother.apply(target, dt=0.002)
+    assert response != target
+    response = springvr.smoother.apply(target, dt=0.002)
+    assert response == target
+
+
+@pytest.mark.parametrize("mode", ["manual", "glove", "ros2"])
 def test_non_camera_live_modes_keep_the_stable_smoothing_rate(mode: str) -> None:
     runtime = OfficialRuntime(
         RuntimeConfig(hand="right", input=mode),

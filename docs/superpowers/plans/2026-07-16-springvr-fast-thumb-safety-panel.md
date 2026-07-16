@@ -4,7 +4,7 @@
 
 **Goal:** 在保留 Miiglove 读取 USB、L20 只消费 SDK UDP 的前提下，将 SpringVR 仿真遥操软件响应压到 150 ms 目标内，修正拇指展开/对掌映射，并提供常驻独立安全控制窗口。
 
-**Architecture:** 控制链使用 SpringVR 专用的 6000 raw/s 斜率、墙钟增量和平滑的截止时间调度，SpringVR 默认 MuJoCo 后端使用 `kp=20`、`damping=0.5`。直接重定位以官方“张开”q16 为基线，支持一次张开同步与一次可选拇指对掌终点确认；Qt 主进程增加共享事件队列的 `SafetyControlWindow`，ARM 准入由单一纯函数计算。
+**Architecture:** 控制链使用 SpringVR 专用的 6000 raw/s 斜率、墙钟增量和平滑的截止时间调度，SpringVR 默认 MuJoCo 后端使用 `kp=20`、`damping=0.7`。直接重定位以官方“张开”q16 为基线，支持一次张开同步与一次可选拇指对掌终点确认；Qt 主进程增加共享事件队列的 `SafetyControlWindow`，ARM 准入由单一纯函数计算。
 
 **Tech Stack:** Python 3.11、NumPy、MuJoCo 3.10、PyQt5、pytest、Miiglove SDK UDP。
 
@@ -83,10 +83,10 @@ def test_springvr_uses_fast_smoothing_and_backend_dynamics():
     runtime = OfficialRuntime(RuntimeConfig(hand="right", input="springvr"))
     assert runtime.smoother.max_delta_per_second == 6000.0
     assert runtime.backend.position_kp == 20.0
-    assert runtime.backend.joint_damping == 0.5
+    assert runtime.backend.joint_damping == 0.7
 
 def test_custom_dynamics_reach_model_arrays():
-    backend = MujocoBackend("right", position_kp=20.0, joint_damping=0.5)
+    backend = MujocoBackend("right", position_kp=20.0, joint_damping=0.7)
     backend.load()
     assert backend.model.dof_damping == pytest.approx(0.5)
     assert backend.model.actuator_gainprm[:, 0] == pytest.approx(20.0)
@@ -106,7 +106,7 @@ SPRINGVR_COMMAND_SMOOTHING_RATE = 6000.0
 backend = backend or MujocoBackend(
     config.hand, gui=config.viewer,
     position_kp=20.0 if config.input == "springvr" else 10.0,
-    joint_damping=0.5 if config.input == "springvr" else 0.8,
+    joint_damping=0.7 if config.input == "springvr" else 0.8,
 )
 smoothing_rate = {
     "camera": CAMERA_COMMAND_SMOOTHING_RATE,
@@ -360,4 +360,3 @@ Expected: 主数据窗口和独立安全窗口同时显示；未 ARM 前模型�
 git add docs/springvr-direct-retarget-usage.md docs/official-l20-teleop-usage.md docs/verification.md
 git commit -m "docs: update fast SpringVR teleoperation guide"
 ```
-

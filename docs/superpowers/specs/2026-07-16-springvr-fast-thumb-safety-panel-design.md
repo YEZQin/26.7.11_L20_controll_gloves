@@ -25,10 +25,11 @@ MuJoCo 后端加载后还把 MJCF 的关节阻尼从 `0.1` 统一覆盖成 `0.8`
 | 位置增益 | 阻尼 | 代表关节 T90 | 最大过冲 |
 |---:|---:|---:|---:|
 | 10 | 0.8 | 约 164 ms | 约 0.1% |
-| 20 | 0.5 | 约 50–52 ms | 约 1.1% |
+| 20 | 0.5 | 约 50 ms | 约 14.0% |
+| 20 | 0.7 | 约 66 ms | 约 3.5% |
 | 40 | 0.6 | 约 34 ms | 约 2.9% |
 
-选择 `kp=20、damping=0.5`，不采用更激进的高增益。
+选择 `kp=20、damping=0.7`，在标准无接触阶跃上同时满足 T90 小于 80 ms、过冲小于 5%，不采用更激进的高增益。
 
 ### 拇指展开
 
@@ -42,7 +43,7 @@ SDK UDP 的 48 个值是局部骨骼绝对四元数，不是以单位四元数�
 
 - 新增 `SPRINGVR_COMMAND_SMOOTHING_RATE = 6000 raw-unit/s`，完整 0–255 行程为 44 ms；
 - 手动、回放和通用手套继续使用 600，摄像头继续使用其现有专用值；
-- 默认创建 MuJoCo 后端时，仅 SpringVR 模式使用 `position_kp=20`、`joint_damping=0.5`；外部注入测试后端不受影响；
+- 默认创建 MuJoCo 后端时，仅 SpringVR 模式使用 `position_kp=20`、`joint_damping=0.7`；外部注入测试后端不受影响；
 - 将固定 `sleep(time_step)` 改为基于 `time.perf_counter()` 的截止时间调度，只休眠本轮剩余预算；落后时不追加休眠，严重落后时重置截止时间，避免追赶风暴；
 - 平滑器使用受上限保护的墙钟增量，使窗口负载变化时仍保持一致的指令速度；安全看门狗继续使用现有 150 ms 边界。
 
@@ -92,7 +93,7 @@ Miiglove SDK UDP 最新有效帧
   → SpringVrDirectRetargeter（官方张开基准／会话张开参考／可选拇指轴）
   → ControlArbiter（ARM、HOLD、E-STOP、150 ms watchdog）
   → SpringVR 6000 raw/s 墙钟斜率限制
-  → MuJoCo kp=20、damping=0.5
+  → MuJoCo kp=20、damping=0.7
   → 实际 q16 / 最大误差
   → 主数据窗口 + 独立 SafetyControlWindow
 ```

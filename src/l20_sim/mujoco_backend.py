@@ -15,11 +15,24 @@ from .paths import mjcf_path, urdf_path
 class MujocoBackend:
     backend_name = "mujoco"
 
-    def __init__(self, hand: str, *, gui: bool = False) -> None:
+    def __init__(
+        self,
+        hand: str,
+        *,
+        gui: bool = False,
+        position_kp: float = 10.0,
+        joint_damping: float = 0.8,
+    ) -> None:
         if hand not in {"left", "right"}:
             raise ValueError(f"hand must be left or right, got {hand!r}")
+        if not math.isfinite(position_kp) or position_kp <= 0.0:
+            raise ValueError("position_kp must be a finite positive value")
+        if not math.isfinite(joint_damping) or joint_damping <= 0.0:
+            raise ValueError("joint_damping must be a finite positive value")
         self.hand = hand
         self.gui = bool(gui)
+        self.position_kp = float(position_kp)
+        self.joint_damping = float(joint_damping)
         self.time_step = 0.002
         self.model_spec: UrdfModel | None = None
         self.model: Any | None = None
@@ -66,7 +79,9 @@ class MujocoBackend:
                 xml_path.read_text(encoding="utf-8"),
                 assets=self._mesh_assets(xml_path),
             )
-            self.model.dof_damping[:] = 0.8
+            self.model.dof_damping[:] = self.joint_damping
+            self.model.actuator_gainprm[:, 0] = self.position_kp
+            self.model.actuator_biasprm[:, 1] = -self.position_kp
             self.model.jnt_solref[:, 0] = 0.002
             self.data = mujoco.MjData(self.model)
             self.time_step = float(self.model.opt.timestep)

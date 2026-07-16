@@ -40,6 +40,7 @@ from .springvr_protocol import SpringVrFrame
 from .springvr_receiver import SpringVrUdpReceiver
 from .springvr_retargeting import SpringVrRetargeter
 from .tactile import ContactSample, SimulatedTactileSource, TactileFrame, TactileReplay
+from .timing import DeadlinePacer, bounded_elapsed
 
 
 SPRINGVR_AUTO_DEVICE_CONFIRMATION_FRAMES = 3
@@ -47,6 +48,7 @@ SPRINGVR_AUTO_DEVICE_MAX_GAP_SECONDS = 0.150
 SPRINGVR_CALIBRATION_SAMPLE_PERIOD_SECONDS = 1.0 / 30.0
 DEFAULT_COMMAND_SMOOTHING_RATE = 600.0
 CAMERA_COMMAND_SMOOTHING_RATE = 3000.0
+SPRINGVR_COMMAND_SMOOTHING_RATE = 6000.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -168,19 +170,25 @@ class OfficialRuntime:
         springvr_launcher: MiigloveLauncher | None = None,
         springvr_receiver_factory: Callable[[str, int], SpringVrUdpReceiver] = SpringVrUdpReceiver,
         springvr_clock: Callable[[], float] = time.perf_counter,
+        loop_clock: Callable[[], float] = time.perf_counter,
+        loop_sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self.config = config
         self.dashboard_target = dashboard_target
         self.camera_target = camera_target
-        self.backend = backend or MujocoBackend(config.hand, gui=config.viewer)
+        self.backend = backend or MujocoBackend(
+            config.hand,
+            gui=config.viewer,
+            position_kp=20.0 if config.input == "springvr" else 10.0,
+            joint_damping=0.7 if config.input == "springvr" else 0.8,
+        )
         self.mapper = OfficialL20Mapper.for_hand(config.hand)
         self.safe_command = OfficialCommand20.from_values([255] * 20)
         self.arbiter = ControlArbiter(self.safe_command)
-        smoothing_rate = (
-            CAMERA_COMMAND_SMOOTHING_RATE
-            if config.input == "camera"
-            else DEFAULT_COMMAND_SMOOTHING_RATE
-        )
+        smoothing_rate = {
+            "camera": CAMERA_COMMAND_SMOOTHING_RATE,
+            "springvr": SPRINGVR_COMMAND_SMOOTHING_RATE,
+        }.get(config.input, DEFAULT_COMMAND_SMOOTHING_RATE)
         self.smoother = CommandSmoother(
             self.safe_command, max_delta_per_second=smoothing_rate
         )
@@ -218,6 +226,8 @@ class OfficialRuntime:
         self.springvr_receiver = springvr_receiver
         self._springvr_receiver_factory = springvr_receiver_factory
         self._springvr_clock = springvr_clock
+        self._loop_clock = loop_clock
+        self._loop_sleep = loop_sleep
         self.springvr_launcher = springvr_launcher
         self.springvr_health = SpringVrIntegrityMonitor(config.hand)
         self.springvr_preflight = SpringVrPreflight(
@@ -1085,6 +1095,14 @@ class OfficialRuntime:
                     self.config.glove_host, self.config.glove_port
                 )
             self.backend.load()
+            previous_loop_wall = self._loop_clock()
+            pacer = DeadlinePacer(
+                self.backend.time_step,
+                clock=self._loop_clock,
+                sleep=self._loop_sleep,
+            )
+            if self.config.real_time:
+                pacer.reset()
             while max_frames is None or frames < max_frames:
                 if self.dashboard_process is not None and not self.dashboard_process.is_alive():
                     break
@@ -1105,8 +1123,19 @@ class OfficialRuntime:
                 if last_decision.estopped or last_decision.hold:
                     self.backend.hold()
                 else:
+                    current_loop_wall = self._loop_clock()
+                    smooth_dt = (
+                        bounded_elapsed(
+                            previous_loop_wall,
+                            current_loop_wall,
+                            minimum=self.backend.time_step,
+                        )
+                        if self.config.real_time
+                        else self.backend.time_step
+                    )
+                    previous_loop_wall = current_loop_wall
                     smooth = self.smoother.apply(
-                        last_decision.command, dt=self.backend.time_step
+                        last_decision.command, dt=smooth_dt
                     )
                     self.backend.command(self.mapper.to_q21(smooth))
                 if not last_decision.estopped:
@@ -1154,7 +1183,7 @@ class OfficialRuntime:
                 if max_camera_frames is not None and self.camera_updates >= max_camera_frames:
                     break
                 if self.config.real_time:
-                    time.sleep(self.backend.time_step)
+                    pacer.wait()
         finally:
             primary_exception_active = sys.exc_info()[0] is not None
             cleanup_errors: list[BaseException] = []
