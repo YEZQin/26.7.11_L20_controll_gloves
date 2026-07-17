@@ -72,6 +72,25 @@ def test_pico_listen_parser_uses_official_defaults() -> None:
     assert args.timeout is None
 
 
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["pico-listen", "--hand", "both"],
+        ["pico-listen", "--port", "not-a-port"],
+        ["pico-listen", "--count", "-1"],
+    ],
+    ids=("choice", "type", "count"),
+)
+def test_pico_listen_argparse_errors_state_hardware_boundary(
+    capsys, argv: list[str]
+) -> None:
+    with pytest.raises(SystemExit) as exited:
+        main(argv)
+
+    assert exited.value.code == 2
+    assert "hardware_output=false" in capsys.readouterr().err
+
+
 def test_pico_listen_distinguishes_discovery_and_hand_filter_before_pose_count(
     monkeypatch, capsys
 ) -> None:
@@ -101,7 +120,8 @@ def test_pico_listen_distinguishes_discovery_and_hand_filter_before_pose_count(
 
     assert main(["pico-listen", "--count", "1", "--timeout", "0.25"]) == 0
     output = capsys.readouterr().out
-    assert "discovery=true" in output
+    assert "discovery_or_non_pose=true" in output
+    assert "discovery=true" not in output
     assert "filtered_hand=left" in output
     assert "selected_hand=right" in output
     assert "seq=1" in output
@@ -175,7 +195,8 @@ def test_pico_listen_discovery_only_then_timeout_is_nonzero(
 
     assert main(["pico-listen", "--count", "1", "--timeout", "0.01"]) == 1
     captured = capsys.readouterr()
-    assert "discovery=true" in captured.out
+    assert "discovery_or_non_pose=true" in captured.out
+    assert "discovery=true" not in captured.out
     assert "timeout" in captured.err.lower()
     assert "hardware_output=false" in captured.err
 

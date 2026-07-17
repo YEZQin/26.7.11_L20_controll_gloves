@@ -109,10 +109,11 @@ def test_pico_hold_stays_latched_until_explicit_resume() -> None:
     arbiter.arm(now=0.0)
     assert arbiter.ingest(frame("pico", 0.01, 1, 20))
     arbiter.handle(SafetyEvent.HOLD, now=0.02)
+    arbiter.handle(SafetyEvent.ARM, now=0.025)
 
     assert not arbiter.ingest(frame("pico", 0.03, 2, 30))
     held = arbiter.tick(0.03)
-    assert held.hold and held.command == command(20)
+    assert held.armed and held.hold and held.command == command(20)
 
     arbiter.handle(SafetyEvent.RESUME, now=0.04)
     assert arbiter.ingest(frame("pico", 0.05, 3, 30))

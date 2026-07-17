@@ -199,6 +199,64 @@ def test_initial_untracked_frame_preserves_first_valid_auto_arm_wait() -> None:
     assert runtime.arbiter.armed
 
 
+def test_rejected_sequence_before_first_tracked_frame_cancels_auto_arm() -> None:
+    receiver = FakePicoReceiver(
+        [
+            make_pico_frame(
+                sequence=5,
+                tracked=False,
+                joint_mask=0,
+                received_at=10.0,
+            ),
+            make_pico_frame(
+                sequence=5,
+                tracked=False,
+                joint_mask=0,
+                received_at=10.01,
+            ),
+            anatomical_hand(sequence=6, received_at=10.02),
+        ]
+    )
+    runtime = pico_runtime(receiver)
+
+    runtime._poll_pico(now=0.02, wall_now=10.02)
+
+    health = runtime.pico_health.snapshot(10.02)
+    decision = runtime.arbiter.tick(0.02)
+    assert health.rejected == 1 and health.out_of_order == 1
+    assert decision.hold and not decision.armed
+    assert decision.command == runtime.safe_command
+
+
+def test_pico_runtime_arm_cannot_bypass_manual_hold() -> None:
+    receiver = FakePicoReceiver([anatomical_hand(sequence=1, received_at=10.0)])
+    runtime = pico_runtime(receiver)
+    runtime._poll_pico(now=0.0, wall_now=10.0)
+    initial_command = runtime.arbiter.last_command
+
+    runtime._handle_safety_event(SafetyEvent.HOLD, now=0.01)
+    runtime._handle_safety_event(SafetyEvent.ARM, now=0.02)
+    receiver.items.append(
+        anatomical_hand(sequence=2, received_at=10.01, curls={"index": 0.5})
+    )
+    runtime._poll_pico(now=0.03, wall_now=10.01)
+
+    held = runtime.arbiter.tick(0.03)
+    assert held.armed and held.hold
+    assert not held.emit
+    assert held.command == initial_command
+
+    runtime._handle_safety_event(SafetyEvent.RESUME, now=0.04)
+    receiver.items.append(
+        anatomical_hand(sequence=3, received_at=10.02, curls={"index": 0.8})
+    )
+    runtime._poll_pico(now=0.05, wall_now=10.02)
+
+    resumed = runtime.arbiter.tick(0.05)
+    assert resumed.armed and not resumed.hold
+    assert resumed.command != initial_command
+
+
 def test_no_pico_auto_arm_requires_manual_arm_before_mapping_can_drive() -> None:
     frame = anatomical_hand(sequence=1, received_at=10.0, curls={"index": 0.5})
     receiver = FakePicoReceiver([frame])

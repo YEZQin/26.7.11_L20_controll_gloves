@@ -862,7 +862,7 @@ class OfficialRuntime:
                         self.pico_frame = frame
                     self._pico_result = None
                     latest = None
-                    if self._pico_had_valid_frame:
+                    if not accepted or self._pico_had_valid_frame:
                         self._handle_safety_event(SafetyEvent.DISARM, now=now)
                     continue
                 retargeter = self.pico_retargeter

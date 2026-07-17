@@ -23,6 +23,13 @@ from .springvr_launcher import MiigloveLauncher
 from .springvr_receiver import SpringVrUdpReceiver
 
 
+class _OfficialArgumentParser(argparse.ArgumentParser):
+    def error(self, message: str) -> None:
+        if self.prog.endswith(" pico-listen"):
+            message = f"{message} hardware_output=false"
+        super().error(message)
+
+
 def _non_negative(value: str) -> int:
     number = int(value)
     if number < 0:
@@ -61,7 +68,7 @@ def validate_camera_environment(hand: str, model: Path) -> None:
 
 
 def parser() -> argparse.ArgumentParser:
-    root = argparse.ArgumentParser(prog="l20-official", description="官方 L20 MuJoCo 遥操与传感控制站")
+    root = _OfficialArgumentParser(prog="l20-official", description="官方 L20 MuJoCo 遥操与传感控制站")
     commands = root.add_subparsers(dest="command", required=True)
     validate = commands.add_parser("validate", help="校验官方 URDF/MJCF、哈希和关节映射")
     validate.add_argument("--hand", choices=("left", "right", "both"), default="both")
@@ -339,7 +346,7 @@ def dispatch(args: argparse.Namespace) -> int:
                     return 1
                 if frame is None:
                     print(
-                        f"discovery=true pose_count={received} "
+                        f"discovery_or_non_pose=true pose_count={received} "
                         "hardware_output=false"
                     )
                     continue
