@@ -122,11 +122,22 @@ def pico_arm_ready(input_mode: str, feedback: PicoFeedback | None) -> bool:
 
     if input_mode != "pico":
         return True
+    if feedback is None:
+        return False
+    required = {"udp", "source", "hand", "tracking", "mapping"}
+    checks = feedback.integrity_checks
+    frame = feedback.frame
     return (
-        feedback is not None
-        and feedback.ready
-        and bool(feedback.integrity_checks)
-        and all(ok for _name, ok, _detail in feedback.integrity_checks)
+        feedback.ready
+        and len(checks) == len(required)
+        and {name for name, _ok, _detail in checks} == required
+        and all(ok for _name, ok, _detail in checks)
+        and feedback.health.tracked
+        and not feedback.health.stale
+        and feedback.health.frame_age_ms is not None
+        and frame is not None
+        and frame.tracked
+        and frame.hand == feedback.selected_hand
     )
 
 
@@ -1151,7 +1162,13 @@ class ControlStationWindow(QtWidgets.QMainWindow):
             )
             or "无完整性数据"
         )
-        if feedback.ready:
+        wrong_hand_error = "does not match selected hand" in health.last_error.lower()
+        if wrong_hand_error:
+            next_step = (
+                f"下一步：收到的手与当前 --hand {feedback.selected_hand} 不匹配；"
+                f"请追踪 {feedback.selected_hand} 手，或重新选择 --hand。"
+            )
+        elif feedback.ready:
             if saturated:
                 next_step = (
                     "下一步：追踪已就绪，但映射触及关节限位；请减小手势幅度后再观察仿真。"

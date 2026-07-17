@@ -112,6 +112,7 @@ def pico_feedback(
     source: tuple[str, int] | None = ("10.0.0.8", 53120),
     checks: tuple[tuple[str, bool, str], ...] | None = None,
     saturated_joint: str | None = None,
+    last_error: str = "",
 ) -> PicoFeedback:
     frame = None
     if frame_hand is not None:
@@ -136,7 +137,7 @@ def pico_feedback(
         stale=stale,
         tracked=tracked and frame is not None,
         last_sequence=42 if frame is not None else None,
-        last_error="",
+        last_error=last_error,
         source=source,
     )
     integrity = checks or tuple(
@@ -293,6 +294,47 @@ def _pico_checks(failed: str | None = None) -> tuple[tuple[str, bool, str], ...]
 
 
 @pytest.mark.parametrize(
+    "feedback",
+    (
+        pico_feedback(checks=_pico_checks()[:-1]),
+        pico_feedback(
+            checks=_pico_checks()[:-1] + (("tracking", True, "duplicate"),)
+        ),
+        pico_feedback(checks=_pico_checks() + (("unexpected", True, ""),)),
+        pico_feedback(stale=True, ready=True),
+        pico_feedback(frame_hand=None, tracked=False, ready=True),
+        pico_feedback(tracked=False, ready=True),
+        pico_feedback(frame_hand="left", ready=True),
+    ),
+    ids=(
+        "partial-integrity",
+        "duplicate-integrity",
+        "unexpected-integrity",
+        "ready-but-stale",
+        "ready-without-frame",
+        "ready-with-untracked-frame",
+        "ready-with-wrong-hand-frame",
+    ),
+)
+def test_pico_arm_gate_is_fail_closed_for_contradictory_feedback(
+    feedback: PicoFeedback,
+) -> None:
+    application = app()
+    window = ControlStationWindow(
+        queues(), DashboardState.initial("right", input_mode="pico")
+    )
+
+    window.update_pico(feedback)
+
+    assert not window.arm_button.isEnabled()
+    assert not window.camera_arm_button.isEnabled()
+    assert not window.safety_window.arm_button.isEnabled()
+
+    window.close()
+    application.processEvents()
+
+
+@pytest.mark.parametrize(
     ("feedback", "expected", "arm_enabled"),
     (
         (
@@ -305,15 +347,6 @@ def _pico_checks(failed: str | None = None) -> tuple[tuple[str, bool, str], ...]
                 checks=_pico_checks("source"),
             ),
             "同一局域网",
-            False,
-        ),
-        (
-            pico_feedback(
-                frame_hand="left",
-                ready=False,
-                checks=_pico_checks("hand"),
-            ),
-            "--hand right",
             False,
         ),
         (
@@ -340,7 +373,7 @@ def _pico_checks(failed: str | None = None) -> tuple[tuple[str, bool, str], ...]
             True,
         ),
     ),
-    ids=("searching", "wrong-hand", "tracking-lost", "stale", "saturated"),
+    ids=("searching", "tracking-lost", "stale", "saturated"),
 )
 def test_pico_feedback_gives_explicit_next_step_and_gates_arm(
     feedback: PicoFeedback, expected: str, arm_enabled: bool
@@ -358,6 +391,38 @@ def test_pico_feedback_gives_explicit_next_step_and_gates_arm(
     assert window.safety_window.arm_button.isEnabled() is arm_enabled
     if expected == "关节限位":
         assert "little_joint2" in window.pico_mapping_status.text()
+
+    window.close()
+    application.processEvents()
+
+
+def test_pico_runtime_wrong_hand_error_prioritizes_selected_hand_guidance() -> None:
+    application = app()
+    window = ControlStationWindow(
+        queues(), DashboardState.initial("right", input_mode="pico")
+    )
+    error = "PICO frame hand 'left' does not match selected hand 'right'"
+    feedback = pico_feedback(
+        frame_hand=None,
+        tracked=False,
+        stale=True,
+        ready=False,
+        source=None,
+        last_error=error,
+        checks=(
+            ("udp", True, "0.0.0.0:15030"),
+            ("source", False, ""),
+            ("hand", False, "right"),
+            ("tracking", False, error),
+            ("mapping", False, error),
+        ),
+    )
+
+    window.update_pico(feedback)
+
+    assert "--hand right" in window.pico_next_step.text()
+    assert "追踪 right 手" in window.pico_next_step.text()
+    assert "同一局域网" not in window.pico_next_step.text()
 
     window.close()
     application.processEvents()
