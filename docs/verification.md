@@ -233,3 +233,10 @@ hardware_output=false
 
 根 README 的自动检查确认相机与手套启动标记齐全、相对链接全部存在、42 个代码
 围栏配对，且最后一个二级标题为“本机常用命令”。
+
+发布前另从当前提交执行一次 `git clone --no-local --single-branch`。首次复现发现 Git
+会在 Windows 上规范化三个 SDK 文本文件的行尾，造成克隆内容与厂商源目录不完全
+一致；加入 `Spring_SDK/** -text` 并重新按源文件字节规范化 Git blob 后，再次进行
+全新克隆。最终结果为 66/66 文件逐项 SHA-256 一致，默认 SDK 根目录指向克隆仓库内
+`Spring_SDK`，关键 SDK 指纹校验通过，README 同时包含 `--input camera` 和
+`--input springvr`。
