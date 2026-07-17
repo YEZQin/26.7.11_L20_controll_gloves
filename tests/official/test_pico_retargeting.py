@@ -64,6 +64,38 @@ def test_thumb_opposition_drives_thumb_joint1() -> None:
     assert opposed_result.lateral[0] > 0.5
 
 
+def test_thumb_mcp_flexion_drives_joint2_without_cross_wiring_joint3() -> None:
+    mapper = OfficialL20Mapper.for_hand("right")
+    retargeter = PicoHandRetargeter("right")
+    open_q16 = mapper.to_q16(retargeter.map(anatomical_hand("right")).command)
+    mcp_q16 = mapper.to_q16(
+        retargeter.map(
+            anatomical_hand("right", thumb_mcp_flexion=0.6)
+        ).command
+    )
+
+    joint2_delta = mcp_q16["thumb_joint2"] - open_q16["thumb_joint2"]
+    joint3_delta = mcp_q16["thumb_joint3"] - open_q16["thumb_joint3"]
+    assert joint2_delta > 0.4
+    assert joint3_delta == pytest.approx(0.0, abs=0.01)
+
+
+def test_thumb_ip_flexion_drives_joint3_without_cross_wiring_joint2() -> None:
+    mapper = OfficialL20Mapper.for_hand("right")
+    retargeter = PicoHandRetargeter("right")
+    open_q16 = mapper.to_q16(retargeter.map(anatomical_hand("right")).command)
+    ip_q16 = mapper.to_q16(
+        retargeter.map(
+            anatomical_hand("right", thumb_ip_flexion=0.6)
+        ).command
+    )
+
+    joint2_delta = ip_q16["thumb_joint2"] - open_q16["thumb_joint2"]
+    joint3_delta = ip_q16["thumb_joint3"] - open_q16["thumb_joint3"]
+    assert joint3_delta > 0.4
+    assert joint2_delta == pytest.approx(0.0, abs=0.01)
+
+
 def test_mirrored_hands_produce_equivalent_official_commands() -> None:
     pose = {
         "curls": {"thumb": 0.7, "index": 0.9, "middle": 0.5},

@@ -38,6 +38,8 @@ def anatomical_hand(
     curls: dict[str, float] | None = None,
     spread: dict[str, float] | None = None,
     thumb_opposition: float = 0.0,
+    thumb_mcp_flexion: float = 0.0,
+    thumb_ip_flexion: float = 0.0,
     **changes: object,
 ) -> PicoHandFrame:
     if hand not in {"left", "right"}:
@@ -71,6 +73,10 @@ def anatomical_hand(
     current = positions[thumb_chain[0]]
     for segment, (joint, length) in enumerate(zip(thumb_chain[1:], (0.24, 0.20, 0.16)), 1):
         theta = thumb_curl * segment
+        if segment >= 2:
+            theta += thumb_mcp_flexion
+        if segment >= 3:
+            theta += thumb_ip_flexion
         direction = (
             math.cos(thumb_opposition) * math.cos(theta),
             math.sin(thumb_opposition) * math.cos(theta),

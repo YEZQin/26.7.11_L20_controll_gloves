@@ -24,6 +24,36 @@ def test_sequences_are_strictly_increasing_per_hand_and_count_gaps() -> None:
     assert "sequence" in health.last_error
 
 
+def test_uint32_sequence_wrap_is_strictly_forward() -> None:
+    monitor = PicoHealthMonitor()
+
+    for offset, sequence in enumerate((0xFFFFFFFE, 0xFFFFFFFF, 0, 1)):
+        assert monitor.accept(
+            make_pico_frame(sequence=sequence, received_at=1.0 + offset * 0.01)
+        )
+
+    health = monitor.snapshot(1.03)
+    assert (health.total, health.valid, health.rejected) == (4, 4, 0)
+    assert health.dropped == 0
+    assert health.out_of_order == 0
+    assert health.last_sequence == 1
+
+
+def test_sequence_wrap_counts_gaps_and_rejects_duplicate_or_old_frames() -> None:
+    monitor = PicoHealthMonitor()
+
+    assert monitor.accept(make_pico_frame(sequence=0xFFFFFFFE, received_at=1.00))
+    assert monitor.accept(make_pico_frame(sequence=1, received_at=1.01))
+    assert not monitor.accept(make_pico_frame(sequence=1, received_at=1.02))
+    assert not monitor.accept(make_pico_frame(sequence=0, received_at=1.03))
+
+    health = monitor.snapshot(1.03)
+    assert (health.total, health.valid, health.rejected) == (4, 2, 2)
+    assert health.dropped == 2
+    assert health.out_of_order == 2
+    assert health.last_sequence == 1
+
+
 def test_fps_uses_a_rolling_one_second_window_without_mutating_counters() -> None:
     monitor = PicoHealthMonitor()
     monitor.accept(make_pico_frame(sequence=1, received_at=1.00))

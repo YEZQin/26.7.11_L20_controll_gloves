@@ -67,13 +67,14 @@ class PicoHealthMonitor:
     def _accept_frame(self, frame: PicoHandFrame, *, tracked: bool) -> bool:
         self._total += 1
         previous = self._last_sequences.get(frame.hand)
-        if previous is not None and frame.sequence <= previous:
-            self._rejected += 1
-            self._out_of_order += 1
-            self._last_error = "PICO frame sequence is duplicate or out of order"
-            return False
         if previous is not None:
-            self._dropped += frame.sequence - previous - 1
+            delta = (frame.sequence - previous) & 0xFFFFFFFF
+            if not 1 <= delta <= 0x7FFFFFFF:
+                self._rejected += 1
+                self._out_of_order += 1
+                self._last_error = "PICO frame sequence is duplicate or out of order"
+                return False
+            self._dropped += delta - 1
 
         self._last_sequences[frame.hand] = frame.sequence
         self._last_sequence = frame.sequence

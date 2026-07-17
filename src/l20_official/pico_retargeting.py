@@ -97,7 +97,7 @@ class PicoHandRetargeter:
         thumb_opposition, thumb_opposition_dead = _with_deadzone(
             thumb_opposition_raw, LATERAL_DEADZONE_RAD
         )
-        thumb_proximal, thumb_proximal_dead = _with_deadzone(
+        thumb_proximal, _ = _with_deadzone(
             thumb_proximal_raw, FLEX_DEADZONE_RAD
         )
         thumb_bends = tuple(
@@ -112,21 +112,23 @@ class PicoHandRetargeter:
             * (thumb_joint1.upper - self._open_q16["thumb_joint1"])
             / THUMB_OPPOSITION_SPAN_RAD
         )
-        requested["thumb_joint2"] += thumb_proximal
-        requested["thumb_joint3"] += sum(value for value, _ in thumb_bends) / 2.0
+        thumb_mcp, thumb_mcp_dead = thumb_bends[0]
+        thumb_ip, thumb_ip_dead = thumb_bends[1]
+        requested["thumb_joint2"] += thumb_mcp
+        requested["thumb_joint3"] += thumb_ip
         deadzones.update(
             {
                 "thumb_joint0": thumb_abduction_dead,
                 "thumb_joint1": thumb_opposition_dead,
-                "thumb_joint2": thumb_proximal_dead,
-                "thumb_joint3": all(deadzone for _, deadzone in thumb_bends),
+                "thumb_joint2": thumb_mcp_dead,
+                "thumb_joint3": thumb_ip_dead,
             }
         )
         finger_flexion.append(
             _flexion_summary(
                 thumb_proximal,
-                thumb_bends[0][0],
-                thumb_bends[1][0],
+                thumb_mcp,
+                thumb_ip,
             )
         )
         lateral.append(

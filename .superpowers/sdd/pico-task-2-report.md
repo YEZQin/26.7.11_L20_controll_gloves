@@ -143,7 +143,7 @@ Output:
 ## Self-review
 
 - Health snapshots are frozen and use a bounded deque of accepted local `received_at` values. `snapshot(now)` trims only the rolling window and does not change lifetime counters.
-- Sequence state is independent per hand. Duplicates and decreasing sequences are rejected without advancing accepted stream state; forward gaps increment `dropped`.
+- Sequence state is independent per hand and uses uint32 modulo deltas. Duplicates and values in the backward half-range are rejected without advancing accepted stream state; forward gaps across wrap increment `dropped`.
 - Tracking-lost frames remain valid stream observations and update sequence/FPS/source/tracked status, but do not refresh the age of the last usable tracked pose. With no accepted tracked pose, health is stale.
 - The palm basis uses Wrist, Palm, IndexProximal, and LittleProximal, with Gram-Schmidt orthogonalization and explicit left-hand normal correction.
 - All segment measurements use normalized vectors. Lateral/opposition and proximal out-of-plane flexion use `atan2`; inter-segment bends use a dot product clamped before `acos`.
@@ -155,3 +155,97 @@ Output:
 ## Issues
 
 No unresolved implementation issues. The only environment issue was the system `python` launcher selecting Python 3.13 without pytest; the repository's existing `.venv` was used instead.
+
+## Important Review Follow-up
+
+Follow-up commit subject: `fix: correct PICO sequence wrap and thumb joints`
+
+### uint32 sequence RED
+
+Command:
+
+```text
+.\.venv\Scripts\python.exe -m pytest tests/official/test_pico_health.py -q
+```
+
+Expected failures:
+
+```text
+FAILED tests/official/test_pico_health.py::test_uint32_sequence_wrap_is_strictly_forward
+FAILED tests/official/test_pico_health.py::test_sequence_wrap_counts_gaps_and_rejects_duplicate_or_old_frames
+2 failed, 5 passed in 0.23s
+```
+
+The ordinary `new <= old` comparison rejected both `0xffffffff -> 0` and the forward gap `0xfffffffe -> 1`.
+
+### uint32 sequence GREEN
+
+The accepted delta is now `(new - old) & 0xffffffff`: `1..0x7fffffff` is forward, `delta - 1` counts dropped frames, and zero or the backward half-range is rejected.
+
+```text
+.......                                                                  [100%]
+7 passed in 0.12s
+```
+
+### Thumb MCP/IP RED
+
+Command:
+
+```text
+.\.venv\Scripts\python.exe -m pytest tests/official/test_pico_retargeting.py -q
+```
+
+Expected failures:
+
+```text
+FAILED tests/official/test_pico_retargeting.py::test_thumb_mcp_flexion_drives_joint2_without_cross_wiring_joint3
+FAILED tests/official/test_pico_retargeting.py::test_thumb_ip_flexion_drives_joint3_without_cross_wiring_joint2
+2 failed, 14 passed in 0.67s
+```
+
+The MCP-only q16 deltas were joint2 `0.0`, joint3 `0.275`; the IP-only joint3 delta was also averaged down to `0.275`.
+
+### Thumb MCP/IP GREEN
+
+The first thumb inter-segment bend now directly drives `thumb_joint2` (MCP), and the second directly drives `thumb_joint3` (IP). The absolute metacarpal out-of-plane angle remains only in the aggregate finger-flexion diagnostic.
+
+```text
+................                                                         [100%]
+16 passed in 0.59s
+```
+
+### Follow-up verification
+
+Focused command:
+
+```text
+.\.venv\Scripts\python.exe -m pytest tests/official/test_pico_health.py tests/official/test_pico_retargeting.py -q
+```
+
+Output:
+
+```text
+.......................                                                  [100%]
+23 passed in 0.56s
+```
+
+Full suite command:
+
+```text
+.\.venv\Scripts\python.exe -m pytest -q
+```
+
+Output:
+
+```text
+........................................................................ [ 14%]
+........................................................................ [ 29%]
+........................................................................ [ 44%]
+........................................................................ [ 59%]
+........................................................................ [ 74%]
+........................................................................ [ 89%]
+.....................................................                    [100%]
+485 passed in 22.85s
+```
+
+Follow-up self-review: the changes remain limited to PICO health, PICO position retargeting, their synthetic test helper/tests, and this report. Runtime/CLI/UI/hardware paths remain untouched.
