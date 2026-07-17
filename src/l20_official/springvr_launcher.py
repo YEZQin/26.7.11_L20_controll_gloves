@@ -11,7 +11,8 @@ from typing import Any, Callable, Mapping
 from .springvr_frames import SpringVrPreflight
 
 
-DEFAULT_SDK_ROOT = Path(r"D:\yezq\Spring_SDK")
+_PROJECT_ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_SDK_ROOT = _PROJECT_ROOT / "Spring_SDK"
 MIIGLOVE_IMAGE_NAME = "Miiglove.2022.11.10.exe"
 MIIGLOVE_RELATIVE_PATH = (
     "Miiglove.2022.11.10/Miiglove/Miiglove.2022.11.10.exe"
@@ -23,7 +24,6 @@ _REQUIRED_SDK_FILES = {
     "Miiglove.2022.11.10/Miiglove/Miiglove.2022.11.10_Data/Plugins/x86_64/SpringVR_Comm.dll",
 }
 
-_PROJECT_ROOT = Path(__file__).resolve().parents[2]
 _DEFAULT_MANIFEST = _PROJECT_ROOT / "config" / "springvr_sdk_manifest.json"
 _HASH_CHUNK_SIZE = 1024 * 1024
 

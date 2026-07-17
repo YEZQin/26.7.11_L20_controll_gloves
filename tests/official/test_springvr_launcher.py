@@ -10,11 +10,15 @@ import pytest
 
 from l20_official.springvr_frames import SpringVrAction, SpringVrPreflight
 from l20_official.springvr_launcher import (
+    DEFAULT_SDK_ROOT,
     MIIGLOVE_RELATIVE_PATH,
     MiigloveLauncher,
     resolve_sdk_root,
     verify_sdk,
 )
+
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 
 def _write_sdk(root: Path) -> Path:
@@ -58,13 +62,16 @@ def _run_with_tasklist(tasklist_output: str):
     return run, calls
 
 
-def test_explicit_sdk_root_beats_environment_and_default(tmp_path: Path) -> None:
+def test_explicit_sdk_root_beats_environment_and_bundled_default(
+    tmp_path: Path,
+) -> None:
     explicit = tmp_path / "explicit"
     environment = {"SPRINGVR_SDK_ROOT": str(tmp_path / "environment")}
 
     assert resolve_sdk_root(explicit, environ=environment) == explicit.resolve()
     assert resolve_sdk_root(None, environ=environment) == (tmp_path / "environment").resolve()
-    assert resolve_sdk_root(None, environ={}) == Path(r"D:\yezq\Spring_SDK")
+    assert DEFAULT_SDK_ROOT == PROJECT_ROOT / "Spring_SDK"
+    assert resolve_sdk_root(None, environ={}) == DEFAULT_SDK_ROOT.resolve()
 
 
 def test_verify_sdk_rejects_one_changed_byte(tmp_path: Path) -> None:
