@@ -1,0 +1,550 @@
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [wjq_log.cpp] [wjq::CLog::CLog] [Line51] [2026/07/16 22:31:28]
+    I was created
+    Version: 19.12.04.3
+    Author: wjq
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [CGlb::CGlb] [Line781] [2026/07/16 22:31:28]
+    "CGlb" was created
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_Start] [Line2460] [2026/07/16 22:31:28]
+    You are using our communication mode: USB?
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [wjq_usb.cpp] [wjq_usb_init] [Line199] [2026/07/16 22:31:28]
+    USB initialized successfully, USB's quantity is 1
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_Start] [Line2491] [2026/07/16 22:31:28]
+    SpringVR communication initialized successfully
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [wjq_usb.cpp] [sf_thread] [Line82] [2026/07/16 22:31:28]
+    USB(0)'s thread was opened
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [wjq_usb.cpp] [sf_thread] [Line96] [2026/07/16 22:31:28]
+    USB(0)'s thread is running
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [sf_initCId] [Line1039] [2026/07/16 22:31:28]
+    EId_1 was created, model is EModel_M7
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [sf_initCPart] [Line1096] [2026/07/16 22:31:28]
+    EId_1 EPart_LHand was created
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [sf_initCPart] [Line1096] [2026/07/16 22:31:28]
+    EId_1 EPart_RHand was created
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_TxCmd] [Line3702] [2026/07/16 22:31:29]
+    SW->HW(ECmd_QueryUser), from EId_1 EPart_LHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_TxCmd] [Line3702] [2026/07/16 22:31:29]
+    SW->HW(ECmd_QueryUser), from EId_1 EPart_RHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_AnalyzeFd] [Line2762] [2026/07/16 22:31:29]
+    HW->SW(ECmd_QueryUser), from ID1 EPart_LHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_AnalyzeFd] [Line2762] [2026/07/16 22:31:29]
+    HW->SW(ECmd_QueryUser), from ID1 EPart_RHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_TxCmd] [Line3702] [2026/07/16 22:31:30]
+    SW->HW(ECmd_QueryUser), from EId_1 EPart_LHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_TxCmd] [Line3702] [2026/07/16 22:31:30]
+    SW->HW(ECmd_QueryUser), from EId_1 EPart_RHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_AnalyzeFd] [Line2762] [2026/07/16 22:31:30]
+    HW->SW(ECmd_QueryUser), from ID1 EPart_LHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_AnalyzeFd] [Line2762] [2026/07/16 22:31:30]
+    HW->SW(ECmd_QueryUser), from ID1 EPart_RHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_TxCmd] [Line3702] [2026/07/16 22:31:30]
+    SW->HW(ECmd_QueryUser), from EId_1 EPart_LHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_TxCmd] [Line3702] [2026/07/16 22:31:30]
+    SW->HW(ECmd_QueryUser), from EId_1 EPart_RHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_AnalyzeFd] [Line2762] [2026/07/16 22:31:30]
+    HW->SW(ECmd_QueryUser), from ID1 EPart_LHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_AnalyzeFd] [Line2762] [2026/07/16 22:31:31]
+    HW->SW(ECmd_QueryUser), from ID1 EPart_RHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_TxCmd] [Line3702] [2026/07/16 22:31:31]
+    SW->HW(ECmd_QueryUser), from EId_1 EPart_LHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_TxCmd] [Line3702] [2026/07/16 22:31:31]
+    SW->HW(ECmd_QueryUser), from EId_1 EPart_RHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_AnalyzeFd] [Line2762] [2026/07/16 22:31:31]
+    HW->SW(ECmd_QueryUser), from ID1 EPart_LHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_AnalyzeFd] [Line2762] [2026/07/16 22:31:31]
+    HW->SW(ECmd_QueryUser), from ID1 EPart_RHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_TxCmd] [Line3702] [2026/07/16 22:31:32]
+    SW->HW(ECmd_QueryUser), from EId_1 EPart_LHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_TxCmd] [Line3702] [2026/07/16 22:31:32]
+    SW->HW(ECmd_QueryUser), from EId_1 EPart_RHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_AnalyzeFd] [Line2762] [2026/07/16 22:31:32]
+    HW->SW(ECmd_QueryUser), from ID1 EPart_LHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_AnalyzeFd] [Line2762] [2026/07/16 22:31:32]
+    HW->SW(ECmd_QueryUser), from ID1 EPart_RHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_TxCmd] [Line3702] [2026/07/16 22:31:33]
+    SW->HW(ECmd_QueryUser), from EId_1 EPart_LHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_TxCmd] [Line3702] [2026/07/16 22:31:33]
+    SW->HW(ECmd_QueryUser), from EId_1 EPart_RHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_AnalyzeFd] [Line2762] [2026/07/16 22:31:33]
+    HW->SW(ECmd_QueryUser), from ID1 EPart_LHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_AnalyzeFd] [Line2762] [2026/07/16 22:31:33]
+    HW->SW(ECmd_QueryUser), from ID1 EPart_RHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_TxCmd] [Line3702] [2026/07/16 22:31:34]
+    SW->HW(ECmd_QueryUser), from EId_1 EPart_LHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_TxCmd] [Line3702] [2026/07/16 22:31:34]
+    SW->HW(ECmd_QueryUser), from EId_1 EPart_RHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_AnalyzeFd] [Line2762] [2026/07/16 22:31:34]
+    HW->SW(ECmd_QueryUser), from ID1 EPart_LHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_AnalyzeFd] [Line2762] [2026/07/16 22:31:34]
+    HW->SW(ECmd_QueryUser), from ID1 EPart_RHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_TxCmd] [Line3702] [2026/07/16 22:31:35]
+    SW->HW(ECmd_QueryUser), from EId_1 EPart_LHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_TxCmd] [Line3702] [2026/07/16 22:31:35]
+    SW->HW(ECmd_QueryUser), from EId_1 EPart_RHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_AnalyzeFd] [Line2762] [2026/07/16 22:31:35]
+    HW->SW(ECmd_QueryUser), from ID1 EPart_LHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_AnalyzeFd] [Line2762] [2026/07/16 22:31:35]
+    HW->SW(ECmd_QueryUser), from ID1 EPart_RHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_TxCmd] [Line3702] [2026/07/16 22:31:36]
+    SW->HW(ECmd_QueryUser), from EId_1 EPart_LHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_TxCmd] [Line3702] [2026/07/16 22:31:36]
+    SW->HW(ECmd_QueryUser), from EId_1 EPart_RHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_AnalyzeFd] [Line2762] [2026/07/16 22:31:36]
+    HW->SW(ECmd_QueryUser), from ID1 EPart_LHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_AnalyzeFd] [Line2762] [2026/07/16 22:31:36]
+    HW->SW(ECmd_QueryUser), from ID1 EPart_RHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_TxCmd] [Line3702] [2026/07/16 22:31:36]
+    SW->HW(ECmd_QueryUser), from EId_1 EPart_LHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_TxCmd] [Line3702] [2026/07/16 22:31:36]
+    SW->HW(ECmd_QueryUser), from EId_1 EPart_RHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_AnalyzeFd] [Line2762] [2026/07/16 22:31:36]
+    HW->SW(ECmd_QueryUser), from ID1 EPart_LHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_AnalyzeFd] [Line2762] [2026/07/16 22:31:36]
+    HW->SW(ECmd_QueryUser), from ID1 EPart_RHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_TxCmd] [Line3702] [2026/07/16 22:31:37]
+    SW->HW(ECmd_QueryUser), from EId_1 EPart_LHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_TxCmd] [Line3702] [2026/07/16 22:31:37]
+    SW->HW(ECmd_QueryUser), from EId_1 EPart_RHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_AnalyzeFd] [Line2762] [2026/07/16 22:31:37]
+    HW->SW(ECmd_QueryUser), from ID1 EPart_LHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_AnalyzeFd] [Line2762] [2026/07/16 22:31:37]
+    HW->SW(ECmd_QueryUser), from ID1 EPart_RHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_TxCmd] [Line3702] [2026/07/16 22:31:38]
+    SW->HW(ECmd_QueryUser), from EId_1 EPart_RHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_AnalyzeFd] [Line2762] [2026/07/16 22:31:38]
+    HW->SW(ECmd_QueryUser), from ID1 EPart_RHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_TxCmd] [Line3702] [2026/07/16 22:31:38]
+    SW->HW(ECmd_QueryUser), from EId_1 EPart_LHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_AnalyzeFd] [Line2762] [2026/07/16 22:31:38]
+    HW->SW(ECmd_QueryUser), from ID1 EPart_LHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_TxCmd] [Line3702] [2026/07/16 22:31:39]
+    SW->HW(ECmd_QueryUser), from EId_1 EPart_RHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_AnalyzeFd] [Line2762] [2026/07/16 22:31:39]
+    HW->SW(ECmd_QueryUser), from ID1 EPart_RHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_TxCmd] [Line3702] [2026/07/16 22:31:39]
+    SW->HW(ECmd_QueryUser), from EId_1 EPart_LHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_AnalyzeFd] [Line2762] [2026/07/16 22:31:39]
+    HW->SW(ECmd_QueryUser), from ID1 EPart_LHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_TxCmd] [Line3702] [2026/07/16 22:31:40]
+    SW->HW(ECmd_QueryUser), from EId_1 EPart_RHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_AnalyzeFd] [Line2762] [2026/07/16 22:31:40]
+    HW->SW(ECmd_QueryUser), from ID1 EPart_RHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_TxCmd] [Line3702] [2026/07/16 22:31:40]
+    SW->HW(ECmd_QueryUser), from EId_1 EPart_LHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_AnalyzeFd] [Line2762] [2026/07/16 22:31:40]
+    HW->SW(ECmd_QueryUser), from ID1 EPart_LHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_TxCmd] [Line3702] [2026/07/16 22:31:41]
+    SW->HW(ECmd_QueryUser), from EId_1 EPart_RHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_AnalyzeFd] [Line2762] [2026/07/16 22:31:41]
+    HW->SW(ECmd_QueryUser), from ID1 EPart_RHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_TxCmd] [Line3702] [2026/07/16 22:31:41]
+    SW->HW(ECmd_QueryUser), from EId_1 EPart_LHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_AnalyzeFd] [Line2762] [2026/07/16 22:31:41]
+    HW->SW(ECmd_QueryUser), from ID1 EPart_LHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_TxCmd] [Line3702] [2026/07/16 22:31:41]
+    SW->HW(ECmd_QueryUser), from EId_1 EPart_RHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_AnalyzeFd] [Line2762] [2026/07/16 22:31:41]
+    HW->SW(ECmd_QueryUser), from ID1 EPart_RHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_TxCmd] [Line3702] [2026/07/16 22:31:42]
+    SW->HW(ECmd_QueryUser), from EId_1 EPart_LHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_AnalyzeFd] [Line2762] [2026/07/16 22:31:42]
+    HW->SW(ECmd_QueryUser), from ID1 EPart_LHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_TxCmd] [Line3702] [2026/07/16 22:31:42]
+    SW->HW(ECmd_QueryUser), from EId_1 EPart_RHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_TxCmd] [Line3702] [2026/07/16 22:31:43]
+    SW->HW(ECmd_QueryUser), from EId_1 EPart_LHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_AnalyzeFd] [Line2762] [2026/07/16 22:31:43]
+    HW->SW(ECmd_QueryUser), from ID1 EPart_LHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_TxCmd] [Line3702] [2026/07/16 22:31:43]
+    SW->HW(ECmd_QueryUser), from EId_1 EPart_RHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_AnalyzeFd] [Line2762] [2026/07/16 22:31:43]
+    HW->SW(ECmd_QueryUser), from ID1 EPart_RHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_TxCmd] [Line3702] [2026/07/16 22:31:43]
+    SW->HW(ECmd_QueryUser), from EId_1 EPart_LHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_AnalyzeFd] [Line2762] [2026/07/16 22:31:44]
+    HW->SW(ECmd_QueryUser), from ID1 EPart_LHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_TxCmd] [Line3702] [2026/07/16 22:31:44]
+    SW->HW(ECmd_QueryUser), from EId_1 EPart_RHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_AnalyzeFd] [Line2762] [2026/07/16 22:31:44]
+    HW->SW(ECmd_QueryUser), from ID1 EPart_RHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_TxCmd] [Line3702] [2026/07/16 22:31:44]
+    SW->HW(ECmd_QueryUser), from EId_1 EPart_LHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_AnalyzeFd] [Line2762] [2026/07/16 22:31:44]
+    HW->SW(ECmd_QueryUser), from ID1 EPart_LHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_TxCmd] [Line3702] [2026/07/16 22:31:45]
+    SW->HW(ECmd_QueryUser), from EId_1 EPart_RHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_AnalyzeFd] [Line2762] [2026/07/16 22:31:45]
+    HW->SW(ECmd_QueryUser), from ID1 EPart_RHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_TxCmd] [Line3702] [2026/07/16 22:31:45]
+    SW->HW(ECmd_QueryUser), from EId_1 EPart_LHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_AnalyzeFd] [Line2762] [2026/07/16 22:31:45]
+    HW->SW(ECmd_QueryUser), from ID1 EPart_LHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_TxCmd] [Line3702] [2026/07/16 22:31:46]
+    SW->HW(ECmd_QueryUser), from EId_1 EPart_RHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_AnalyzeFd] [Line2762] [2026/07/16 22:31:46]
+    HW->SW(ECmd_QueryUser), from ID1 EPart_RHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_TxCmd] [Line3702] [2026/07/16 22:31:46]
+    SW->HW(ECmd_QueryUser), from EId_1 EPart_LHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_AnalyzeFd] [Line2762] [2026/07/16 22:31:46]
+    HW->SW(ECmd_QueryUser), from ID1 EPart_LHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_TxCmd] [Line3702] [2026/07/16 22:31:46]
+    SW->HW(ECmd_QueryUser), from EId_1 EPart_RHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_AnalyzeFd] [Line2762] [2026/07/16 22:31:46]
+    HW->SW(ECmd_QueryUser), from ID1 EPart_RHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_TxCmd] [Line3702] [2026/07/16 22:31:47]
+    SW->HW(ECmd_QueryUser), from EId_1 EPart_LHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_AnalyzeFd] [Line2762] [2026/07/16 22:31:47]
+    HW->SW(ECmd_QueryUser), from ID1 EPart_LHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_TxCmd] [Line3702] [2026/07/16 22:31:47]
+    SW->HW(ECmd_QueryUser), from EId_1 EPart_RHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_AnalyzeFd] [Line2762] [2026/07/16 22:31:47]
+    HW->SW(ECmd_QueryUser), from ID1 EPart_RHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_TxCmd] [Line3702] [2026/07/16 22:31:48]
+    SW->HW(ECmd_QueryUser), from EId_1 EPart_LHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_AnalyzeFd] [Line2762] [2026/07/16 22:31:48]
+    HW->SW(ECmd_QueryUser), from ID1 EPart_LHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_TxCmd] [Line3702] [2026/07/16 22:31:48]
+    SW->HW(ECmd_QueryUser), from EId_1 EPart_RHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_AnalyzeFd] [Line2762] [2026/07/16 22:31:48]
+    HW->SW(ECmd_QueryUser), from ID1 EPart_RHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_TxCmd] [Line3702] [2026/07/16 22:31:49]
+    SW->HW(ECmd_QueryUser), from EId_1 EPart_LHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_AnalyzeFd] [Line2762] [2026/07/16 22:31:49]
+    HW->SW(ECmd_QueryUser), from ID1 EPart_LHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_TxCmd] [Line3702] [2026/07/16 22:31:49]
+    SW->HW(ECmd_QueryUser), from EId_1 EPart_RHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_AnalyzeFd] [Line2762] [2026/07/16 22:31:49]
+    HW->SW(ECmd_QueryUser), from ID1 EPart_RHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_TxCmd] [Line3702] [2026/07/16 22:31:49]
+    SW->HW(ECmd_QueryUser), from EId_1 EPart_LHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_AnalyzeFd] [Line2762] [2026/07/16 22:31:49]
+    HW->SW(ECmd_QueryUser), from ID1 EPart_LHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_TxCmd] [Line3702] [2026/07/16 22:31:50]
+    SW->HW(ECmd_QueryUser), from EId_1 EPart_RHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_AnalyzeFd] [Line2762] [2026/07/16 22:31:50]
+    HW->SW(ECmd_QueryUser), from ID1 EPart_RHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_TxCmd] [Line3702] [2026/07/16 22:31:50]
+    SW->HW(ECmd_QueryUser), from EId_1 EPart_LHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_AnalyzeFd] [Line2762] [2026/07/16 22:31:50]
+    HW->SW(ECmd_QueryUser), from ID1 EPart_LHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_TxCmd] [Line3702] [2026/07/16 22:31:51]
+    SW->HW(ECmd_QueryUser), from EId_1 EPart_RHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_TxCmd] [Line3702] [2026/07/16 22:31:51]
+    SW->HW(ECmd_QueryUser), from EId_1 EPart_LHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_AnalyzeFd] [Line2762] [2026/07/16 22:31:51]
+    HW->SW(ECmd_QueryUser), from ID1 EPart_LHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_TxCmd] [Line3702] [2026/07/16 22:31:51]
+    SW->HW(ECmd_QueryUser), from EId_1 EPart_RHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_AnalyzeFd] [Line2762] [2026/07/16 22:31:51]
+    HW->SW(ECmd_QueryUser), from ID1 EPart_RHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_TxCmd] [Line3702] [2026/07/16 22:31:52]
+    SW->HW(ECmd_QueryUser), from EId_1 EPart_LHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_AnalyzeFd] [Line2762] [2026/07/16 22:31:52]
+    HW->SW(ECmd_QueryUser), from ID1 EPart_LHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_TxCmd] [Line3702] [2026/07/16 22:31:52]
+    SW->HW(ECmd_QueryUser), from EId_1 EPart_RHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_AnalyzeFd] [Line2762] [2026/07/16 22:31:52]
+    HW->SW(ECmd_QueryUser), from ID1 EPart_RHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_TxCmd] [Line3702] [2026/07/16 22:31:53]
+    SW->HW(ECmd_QueryUser), from EId_1 EPart_LHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_AnalyzeFd] [Line2762] [2026/07/16 22:31:53]
+    HW->SW(ECmd_QueryUser), from ID1 EPart_LHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_TxCmd] [Line3702] [2026/07/16 22:31:53]
+    SW->HW(ECmd_QueryUser), from EId_1 EPart_RHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_AnalyzeFd] [Line2762] [2026/07/16 22:31:53]
+    HW->SW(ECmd_QueryUser), from ID1 EPart_RHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_TxCmd] [Line3702] [2026/07/16 22:31:54]
+    SW->HW(ECmd_QueryUser), from EId_1 EPart_LHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_AnalyzeFd] [Line2762] [2026/07/16 22:31:54]
+    HW->SW(ECmd_QueryUser), from ID1 EPart_LHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_TxCmd] [Line3702] [2026/07/16 22:31:54]
+    SW->HW(ECmd_QueryUser), from EId_1 EPart_RHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_AnalyzeFd] [Line2762] [2026/07/16 22:31:54]
+    HW->SW(ECmd_QueryUser), from ID1 EPart_RHand
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [wjq_usb.cpp] [wjq_usb_exit] [Line241] [2026/07/16 22:31:54]
+    1 USB need to be closed
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [wjq_usb.cpp] [wjq_usb_exit] [Line248] [2026/07/16 22:31:54]
+    USB(0) is closing
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [wjq_usb.cpp] [sf_thread] [Line133] [2026/07/16 22:31:54]
+    USB(0)'s thread exited
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [wjq_usb.cpp] [wjq_usb_exit] [Line252] [2026/07/16 22:31:54]
+    USB(0) was closed
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [wjq_usb.cpp] [wjq_usb_exit] [Line256] [2026/07/16 22:31:54]
+    USB exited successfully
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_Stop] [Line3749] [2026/07/16 22:31:54]
+    SpringVR communication exited successfully
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [CGlb::~CGlb] [Line784] [2026/07/16 22:31:54]
+    "CGlb" was deleted
+

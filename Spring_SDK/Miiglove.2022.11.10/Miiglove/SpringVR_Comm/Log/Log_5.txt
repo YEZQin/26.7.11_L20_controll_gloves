@@ -1,0 +1,58 @@
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [wjq_log.cpp] [wjq::CLog::CLog] [Line51] [2026/07/14 16:40:38]
+    I was created
+    Version: 19.12.04.3
+    Author: wjq
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [CGlb::CGlb] [Line781] [2026/07/14 16:40:38]
+    "CGlb" was created
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_Start] [Line2460] [2026/07/14 16:40:38]
+    You are using our communication mode: USB?
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [wjq_usb.cpp] [wjq_usb_init] [Line199] [2026/07/14 16:40:38]
+    USB initialized successfully, USB's quantity is 1
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_Start] [Line2491] [2026/07/14 16:40:38]
+    SpringVR communication initialized successfully
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [wjq_usb.cpp] [sf_thread] [Line82] [2026/07/14 16:40:38]
+    USB(0)'s thread was opened
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [wjq_usb.cpp] [sf_thread] [Line96] [2026/07/14 16:40:38]
+    USB(0)'s thread is running
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [wjq_usb.cpp] [wjq_usb_exit] [Line241] [2026/07/14 16:40:48]
+    1 USB need to be closed
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [wjq_usb.cpp] [wjq_usb_exit] [Line248] [2026/07/14 16:40:48]
+    USB(0) is closing
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [wjq_usb.cpp] [sf_thread] [Line133] [2026/07/14 16:40:49]
+    USB(0)'s thread exited
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [wjq_usb.cpp] [wjq_usb_exit] [Line252] [2026/07/14 16:40:49]
+    USB(0) was closed
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [wjq_usb.cpp] [wjq_usb_exit] [Line256] [2026/07/14 16:40:49]
+    USB exited successfully
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_Stop] [Line3749] [2026/07/14 16:40:49]
+    SpringVR communication exited successfully
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [CGlb::~CGlb] [Line784] [2026/07/14 16:40:49]
+    "CGlb" was deleted
+

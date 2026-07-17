@@ -1,0 +1,54 @@
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [wjq_log.cpp] [wjq::CLog::CLog] [Line51] [2026/07/16 13:51:08]
+    I was created
+    Version: 19.12.04.3
+    Author: wjq
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [CGlb::CGlb] [Line781] [2026/07/16 13:51:08]
+    "CGlb" was created
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_Start] [Line2460] [2026/07/16 13:51:08]
+    You are using our communication mode: USB?
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [err] [wjq_usb.cpp] [wjq_usb_init] [Line203] [2026/07/16 13:51:08]
+    USB initialized failed, because of "No USB"
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [wjq_usb.cpp] [wjq_usb_exit] [Line241] [2026/07/16 13:51:08]
+    0 USB need to be closed
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_Start] [Line2463] [2026/07/16 13:51:08]
+    You are using our communication mode: UDP?
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [err] [wjq_udp.cpp] [wjq_udp_init] [Line121] [2026/07/16 13:51:08]
+    UDP initialized failed
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_Start] [Line2466] [2026/07/16 13:51:08]
+    You are using our communication mode: COM?
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [err] [wjq_com.cpp] [sf_getComNumByName] [Line35] [2026/07/16 13:51:08]
+    Call "RegOpenKeyEx" failed
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [err] [wjq_com.cpp] [wjq_com_init] [Line178] [2026/07/16 13:51:08]
+    COM initialized failed
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [err] [SpringVR_Comm.cpp] [SpringVR_Comm_Start] [Line2499] [2026/07/16 13:51:08]
+    SpringVR communication initialized failed
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [SpringVR_Comm_Stop] [Line3749] [2026/07/16 13:51:08]
+    SpringVR communication exited successfully
+
+D:\yezq\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10_Data\Plugins\x86_64\SpringVR_Comm.dll
+  [log] [SpringVR_Comm.cpp] [CGlb::~CGlb] [Line784] [2026/07/16 13:51:08]
+    "CGlb" was deleted
+
