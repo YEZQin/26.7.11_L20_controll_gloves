@@ -184,21 +184,19 @@ USB、驱动、Miiglove 进程、UDP 绑定、协议帧、映射和关节数据�
 
 ### 1. 安装相机与 WSL 依赖
 
-完成基础安装后，以普通 PowerShell 执行：
+首次使用时，在仓库根目录依次完成 Python 3.12 基础环境、Windows 相机依赖和 WSL
+优化器安装。已有 `.venv` 也可以重复运行基础安装脚本进行修复：
 
 ```powershell
+$Python312 = py -3.12 -c "import sys; print(sys.executable)"
+powershell -ExecutionPolicy Bypass -File scripts\setup_windows.ps1 -PythonPath $Python312
 powershell -ExecutionPolicy Bypass -File scripts\setup_camera_wsl.ps1
-```
-
-脚本会安装 Windows MediaPipe/OpenCV、下载并校验官方手部模型、检出固定版本的
-dex-retargeting，并在 WSL Ubuntu 22.04 中安装 Pinocchio/优化器环境。首次安装
-下载量较大，通常需要较长时间。
-
-验证左右手相机链：
-
-```powershell
 .\.venv\Scripts\python.exe -m l20_official camera-validate --hand both
 ```
+
+相机脚本会安装 Windows MediaPipe/OpenCV、下载并校验官方手部模型、检出固定版本的
+dex-retargeting，并在 WSL Ubuntu 22.04 中安装 Pinocchio/优化器环境。首次安装
+下载量较大，通常需要较长时间。
 
 正常结果应同时确认 `camera=true`、`mediapipe=true`、`wsl=true` 和
 `q16=16`。这条命令验证软件环境，不等于已经目视确认真实相机动作。
@@ -227,6 +225,22 @@ dex-retargeting，并在 WSL Ubuntu 22.04 中安装 Pinocchio/优化器环境。
 
 相机模式默认在第一帧有效优化结果到达后自动武装。如需手动确认后再控制，可添加
 `--no-camera-auto-arm`。
+
+#### 启动状态：为什么一开始是 DISARMED 或 HOLD
+
+这是安全仲裁器在阻止无效数据驱动模型，不是“张开手校准”，也不是模型卡死：
+
+| 状态 | 含义 | 需要做什么 |
+|---|---|---|
+| `DISARMED` | 正常启动安全状态；正在等待相机、与 `--hand` 一致的手、MediaPipe 21 点、`WSL READY` 和首个有效 `q16` 命令 | 将整只手放入画面，确认手别正确，并等待冷启动完成 |
+| `TRACKING` + `WSL READY` | 关键点和优化器已经可用 | 默认模式会在首个有效优化结果到达时自动 ARM；使用 `--no-camera-auto-arm` 时需手动按 `ARM` |
+| `ARMED` | 有效手势正在驱动 MuJoCo L20 | 可以正常遥操；界面仍保持 `HARDWARE OUTPUT DISABLED` |
+| `HOLD` | 已武装后超过 150 ms 没有有效命令，或发生跟踪丢失、错误手别、优化器异常、用户主动保持；系统冻结最后一个安全姿态 | 先恢复 `TRACKING`、`WSL READY` 和正确手别，再按 `继续`/`ARM` |
+
+默认自动武装只发生在本次启动的第一帧有效优化结果上。进入 `HOLD`、`DISARMED`、
+急停或复位后，系统不会在无人确认时反复自动恢复；这时应检查顶部状态，再按
+`继续`/`ARM`。若状态仍不变化，关闭占用摄像头的会议软件或浏览器页面，然后重新运行
+相机命令。相机遥操只驱动仿真，CAN/ROS2 真机输出仍为禁用状态。
 
 ### 3. 用样例视频验证整条相机链
 
@@ -360,7 +374,7 @@ powershell -ExecutionPolicy Bypass -File scripts\setup_windows.ps1 -PythonPath $
 # 数据手套：单独接收 100 帧（运行前关闭占用 7652 的 L20 GUI）
 .\.venv\Scripts\python.exe -m l20_official springvr-listen --host 0.0.0.0 --port 7652 --count 100 --timeout 1.0
 
-# 相机：首次安装 Windows/WSL 相机链
+# 相机：首次安装 Windows/WSL 相机链（先执行上面的基础安装）
 powershell -ExecutionPolicy Bypass -File scripts\setup_camera_wsl.ps1
 
 # 相机：验证左右手依赖和优化器
