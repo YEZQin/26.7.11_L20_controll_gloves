@@ -24,8 +24,21 @@ from .springvr_receiver import SpringVrUdpReceiver
 
 
 class _OfficialArgumentParser(argparse.ArgumentParser):
+    def parse_known_args(
+        self,
+        args: Sequence[str] | None = None,
+        namespace: argparse.Namespace | None = None,
+    ) -> tuple[argparse.Namespace, list[str]]:
+        self._selected_command = None
+        parsed, remaining = super().parse_known_args(args, namespace)
+        self._selected_command = getattr(parsed, "command", None)
+        return parsed, remaining
+
     def error(self, message: str) -> None:
-        if self.prog.endswith(" pico-listen"):
+        if (
+            self.prog.endswith(" pico-listen")
+            or self._selected_command == "pico-listen"
+        ):
             message = f"{message} hardware_output=false"
         super().error(message)
 

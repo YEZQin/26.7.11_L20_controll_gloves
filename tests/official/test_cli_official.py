@@ -91,6 +91,34 @@ def test_pico_listen_argparse_errors_state_hardware_boundary(
     assert "hardware_output=false" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["pico-listen", "--unknown-option"],
+        ["pico-listen", "unexpected-positional"],
+    ],
+    ids=("unknown-option", "unexpected-positional"),
+)
+def test_pico_listen_root_parser_errors_state_hardware_boundary(
+    capsys, argv: list[str]
+) -> None:
+    with pytest.raises(SystemExit) as exited:
+        main(argv)
+
+    assert exited.value.code == 2
+    assert "hardware_output=false" in capsys.readouterr().err
+
+
+def test_unrelated_subcommand_root_parser_error_omits_pico_hardware_boundary(
+    capsys,
+) -> None:
+    with pytest.raises(SystemExit) as exited:
+        main(["validate", "--unknown-option"])
+
+    assert exited.value.code == 2
+    assert "hardware_output=false" not in capsys.readouterr().err
+
+
 def test_pico_listen_distinguishes_discovery_and_hand_filter_before_pose_count(
     monkeypatch, capsys
 ) -> None:
