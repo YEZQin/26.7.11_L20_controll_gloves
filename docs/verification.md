@@ -178,3 +178,58 @@ git status --short
 `0.122000 rad`；镜像右手张开姿态的非侧摆屈曲最大值也是 `0.000000 rad`。
 另以 `--show --frames 120` 实际启动可视链路，得到 120 个关键点帧、117 个控制帧、
 `moved=true`，三个窗口随有限视频测试正常回收。
+## 2026-07-17 相机与数据手套统一发布验证
+
+本次验证确认相机遥操和 SpringVR 数据手套遥操位于同一代码树，并把完整
+`Spring_SDK` 纳入仓库。验证环境为 Windows，Python 虚拟环境位于 `.venv`。
+
+SDK 源目录 `D:\yezq\Spring_SDK` 与仓库目录 `Spring_SDK` 的逐文件 SHA-256
+比对结果：66 个文件、83,357,363 字节、无缺失、无额外、无内容变化；最大文件
+28,969,536 字节，低于 GitHub 100 MiB 单文件限制。四个关键 SDK 文件的项目指纹为：
+
+```text
+0CA3315F9499FFD3811128F0D3B3076E4EACFC559C28BBC8024DB9D26E78418F
+```
+
+相机与手套重点测试：
+
+```text
+85 passed in 3.57s
+```
+
+全量测试：
+
+```text
+443 passed in 21.19s
+```
+
+左右手模型验证：
+
+```text
+left:  ok=true mapping=sdk_urdf urdf_revolute=21 mimic=5 meshes=27 hardware_output=false
+right: ok=true mapping=sdk_urdf urdf_revolute=21 mimic=5 meshes=27 hardware_output=false
+```
+
+相机软件链验证：
+
+```text
+left: camera=true mediapipe=true wsl=true q16=16 hardware_output=false
+right: camera=true mediapipe=true wsl=true q16=16 hardware_output=false
+```
+
+SpringVR 只读检查确认仓库内 SDK 和 UDP 绑定通过：
+
+```text
+sdk_ok=true udp_bound=true
+sdk_fingerprint=0CA3315F9499FFD3811128F0D3B3076E4EACFC559C28BBC8024DB9D26E78418F
+hardware_output=false
+```
+
+执行检查时 Windows 返回 `usb_ok=false`、`libusb0=Stopped`、
+`miiglove_running=false`，因此本次记录不声称完成了真实手套动作验收。该结果只表示
+检查瞬间接收器或驱动服务不在线、Miiglove 未运行，不影响 SDK 文件完整性、UDP
+解析、回放测试和自动化测试结论。真实手套验收应在接收器在线且 Miiglove 发出
+递增计数器帧时重新执行 `springvr-check --launch` 和 `springvr-listen`。
+
+根 README 的自动检查确认相机与手套启动标记齐全、相对链接全部存在、42 个代码
+围栏配对，且最后一个二级标题为“本机常用命令”。
