@@ -2,233 +2,301 @@
 
 [![Python](https://img.shields.io/badge/Python-3.10--3.12-3776AB.svg)](https://www.python.org/)
 [![Platform](https://img.shields.io/badge/Platform-Windows-0078D4.svg)](#环境要求)
-[![License](https://img.shields.io/badge/License-Apache--2.0-green.svg)](LICENSE)
+[![License](https://img.shields.io/badge/Code-Apache--2.0-green.svg)](LICENSE)
 
-LinkerHand L20 MuJoCo 数据手套遥操平台。项目使用 Miiglove/SpringVR 数据手套的 SDK UDP 姿态流，实时显示 48 个骨骼四元数、帧率、帧龄、丢帧与完整性状态，并将手部姿态重定位到左右 L20 灵巧手仿真模型。
+LinkerHand L20 MuJoCo 手部遥操作平台。一个项目同时支持：
+
+- SpringVR/Miiglove 数据手套实时遥操；
+- 普通电脑相机 + MediaPipe 手势关键点实时遥操；
+- 左右手 L20 官方 URDF/MJCF/STL 模型、状态反馈、看门狗、急停与回放验证。
 
 仓库地址：<https://github.com/YEZQin/26.7.11_L20_controll_gloves>
 
 > [!IMPORTANT]
-> **SIMULATION ONLY / HARDWARE OUTPUT DISABLED**<br>
-> 当前仓库只驱动 MuJoCo 仿真，不包含 CAN、RS485、EtherCAT 或实体 L20 输出开关。Miiglove 负责读取 USB 和厂商姿态解算；L20 程序不初始化、不独占数据手套 USB，只接收 SDK UDP。
+> **SIMULATION ONLY / HARDWARE OUTPUT DISABLED**
+> 当前项目只驱动 MuJoCo 仿真模型，不包含 CAN、RS485、EtherCAT 或实体 L20
+> 输出开关。数据异常、跟踪丢失或超时会进入保持/解除武装，不能把本项目当作实体
+> 机械手安全控制器使用。
 
-## 已实现功能
+## 两种实时输入模式
 
-- 左右 LinkerHand L20 官方 URDF、MJCF、STL 和 SDK 20 槽映射；
-- Miiglove 一键启动与 SDK、USB、驱动、UDP 检查；
-- SpringVR SDK UDP 7652 协议解析与最新帧消费；
-- 真实 FPS、帧龄、有效/拒绝/丢失/乱序帧和 48 个四元数显示；
-- SDK 直映射，不要求传统“张开 → 握拳 → 侧摆”三动作初始化；
-- 推荐的“快速张开同步（约1秒）”，将整手对齐到官方 L20 张开姿态；
-- 可选“拇指对掌确认（约1秒）”，学习当前佩戴状态的拇指对掌方向；
-- SpringVR 专用 6000 raw-unit/s 墙钟平滑，完整 0–255 行程约 44 ms；
-- MuJoCo SpringVR 动力学 `kp=20`、`damping=0.7`，代表关节 T90 最大约 66 ms、过冲约 3.5%；
-- 150 ms 看门狗、显式 ARM、HOLD、DISARM 和急停锁存；
-- 独立安全控制窗，可在查看主窗口数据时始终保留控制按钮和关键状态；
-- 手套回放、摄像头遥操、触觉仿真、CSV 轨迹和完整自动化测试。
+| 模式 | 启动参数 | 输入数据 | 主要用途 |
+|---|---|---|---|
+| 数据手套 | `--input springvr` | Miiglove SDK UDP、48 个骨骼四元数 | 高帧率手指弯曲、侧摆和拇指对掌遥操 |
+| 相机手势 | `--input camera` | OpenCV 图像、MediaPipe 21 点手部骨骼 | 无需手套的视觉手势遥操 |
 
-## 数据链路
+两个模式使用同一套 L20 模型、关节映射、仲裁器、150 ms 看门狗、急停逻辑和
+MuJoCo 后端。启动时只选择一个实时输入源，不能让相机和手套同时占用控制权。
+
+当前相机低延迟实现和数据手套快速映射都已位于 `main` 的统一代码中，不需要切换
+历史功能分支。
+
+## 统一数据流与安全边界
+
+数据手套链路：
 
 ```text
 SpringVR 手套
-  → USB 接收器
-  → Miiglove（厂商姿态解算）
-  → SDK UDP 7652 / 48 个局部骨骼四元数
-  → 协议、身份、计数器、四元数与完整性检查
-  → 快速张开参考 / 可选拇指对掌轴
-  → L20 16 路独立关节 q16
-  → ARM / HOLD / E-STOP / 150 ms 看门狗
-  → 6000 raw-unit/s 墙钟平滑
-  → MuJoCo L20 仿真
-  → 实际 q16、最大跟踪误差和独立安全控制窗
+  -> SpringVR USB 接收器
+  -> Miiglove（读取 USB、完成厂商姿态解算）
+  -> SDK UDP 7652（1093 字节帧、48 个 x/y/z/w 四元数）
+  -> 协议/计数器/手别/四元数/完整性校验
+  -> 快速张开同步 + 可选拇指对掌确认
+  -> L20 q16 -> 安全仲裁 -> MuJoCo
 ```
 
-UDP 接收器会清空 socket 中的旧帧，只使用最新有效帧；Qt 快照队列大小为 1，界面变慢不会向控制链反向积压历史动作。
+相机链路：
+
+```text
+电脑相机或样例视频
+  -> Windows OpenCV
+  -> MediaPipe 21 个手部关键点
+  -> 掌局部/MANO 几何
+  -> WSL2 dex-retargeting + Pinocchio
+  -> L20 q16 -> 安全仲裁 -> MuJoCo
+```
 
 ## 环境要求
 
-### 基础软件
+基础环境：
 
 - Windows 10/11 64 位；
-- Python 3.10、3.11 或 3.12，暂不支持 Python 3.13；
-- Git 和 PowerShell；
-- 可正常创建 Python 虚拟环境并安装 PyPI 依赖；
-- MuJoCo 可用的 OpenGL 显示环境。
+- Python 3.10、3.11 或 3.12，推荐 Python 3.12；
+- Git、PowerShell 和可用的 OpenGL 显示环境；
+- 相机模式额外需要 WSL2 与 Ubuntu 22.04；
+- 数据手套模式需要 SpringVR 手套、USB 接收器及可用的 libusb-win32 驱动。
 
-主要固定依赖：MuJoCo 3.10.0、NumPy 2.5.1、PyQt5 5.15.11、pyqtgraph 0.14.0、PyBullet 3.2.7、pytest 8.4.1。
+主要固定依赖包括 MuJoCo 3.10.0、NumPy 2.5.1、PyQt5 5.15.11、PyBullet
+3.2.7、MediaPipe 0.10.35、OpenCV 4.13.0.92 和 pytest 8.4.1。
 
-### 数据手套
-
-- SpringVR/Miiglove 数据手套与 USB 接收器；
-- 厂商提供的 `Spring_SDK` 文件夹；
-- Windows 能正常枚举 `VID_7651&PID_7651`；
-- 厂商驱动或 `libusb0` 正常运行；
-- Miiglove 的 SDK UDP 输出开启，默认端口为 7652，坐标系推荐 `local`。
-
-厂商 SDK 不随本仓库分发。请合法取得后保存在任意本地目录，并通过 `--springvr-sdk-root` 指定，例如 `D:\yezq\Spring_SDK`。
-
-## 五分钟快速复现
-
-### 1. 克隆
+## 克隆与基础安装
 
 ```powershell
 git clone https://github.com/YEZQin/26.7.11_L20_controll_gloves.git
 cd 26.7.11_L20_controll_gloves
-```
 
-### 2. 安装
-
-推荐使用 Python 3.12：
-
-```powershell
 $Python312 = py -3.12 -c "import sys; print(sys.executable)"
 powershell -ExecutionPolicy Bypass -File scripts\setup_windows.ps1 -PythonPath $Python312
 ```
 
-安装脚本会创建 `.venv`、安装依赖，并运行左右手模型、仿真和官方映射冒烟检查。若已有 `.venv`，脚本会复用它。
-
-### 3. 验证模型与硬件禁用边界
+验证左右手模型、官方映射和硬件禁用边界：
 
 ```powershell
 .\.venv\Scripts\python.exe -m l20_official validate --hand both
 ```
 
-正确结果中左右手都应包含：
+左右手都应显示类似：
 
 ```text
 ok=true mapping=sdk_urdf urdf_revolute=21 mimic=5 meshes=27 hardware_output=false
 ```
 
-### 4. 启动左手数据手套遥操
+## 方式一：数据手套遥操
 
-```powershell
-.\.venv\Scripts\python.exe -m l20_official gui `
-  --hand left `
-  --input springvr `
-  --springvr-retarget direct `
-  --springvr-sdk-root 'D:\path\to\Spring_SDK' `
-  --viewer --dashboard --real-time `
-  --frames 0
+### 1. 仓库内已经包含什么
+
+完整厂商包位于 `Spring_SDK/`，共 66 个文件，包括：
+
+- `Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10.exe`；
+- `SpringVR_Comm.dll`、`libusb0.dll` 和 USB 驱动；
+- `SpringVR_SDK_20221116_Unity2021.3.13.unitypackage`；
+- 厂商客户端运行文件、配置、历史日志和 SDK 说明。
+
+程序默认自动定位仓库内 `Spring_SDK`，一般不再需要填写
+`--springvr-sdk-root`。只有使用其他版本 SDK 时才显式传入该参数，或设置环境变量
+`SPRINGVR_SDK_ROOT`。
+
+### 2. USB 驱动与 Miiglove
+
+插入接收器后，在设备管理器中应看到 `VID_7651&PID_7651`，状态为正常。不要在
+驱动已经正常时反复覆盖安装旧驱动。其他电脑首次安装时，可使用：
+
+```text
+Spring_SDK\Miiglove.2022.11.10\Miiglove\User\Drivers\SpringVR-USB-Driver.exe
 ```
 
-右手只需把 `--hand left` 改为 `--hand right`。省略 `--springvr-device-id` 时，程序会用连续 3 帧自动确认设备。
+Miiglove 必须负责读取 USB。本项目不会初始化或独占接收器，只消费 Miiglove 发出
+的 SDK UDP 数据。Miiglove 中请开启 SDK UDP，目标设为本机，端口与项目保持
+`7652`，坐标系推荐选择 `local`。
 
-## Miiglove 与 UDP 检查
+### 3. 一键启动 Miiglove 并检查 UDP
 
-### GUI 一键检查
-
-进入主控制站“数据手套”页，点击“启动并检查 Miiglove”。平台将按顺序检查：
-
-1. `Spring_SDK` 文件与指纹；
-2. USB 接收器；
-3. 驱动服务；
-4. 已运行或可启动的 Miiglove；
-5. 本地 UDP 7652 绑定；
-6. 真实姿态协议帧和 48 个四元数。
-
-如果 Miiglove 已运行，平台会复用现有进程，不会重复启动。
-
-### 命令行一键检查
+只读检查，不启动客户端：
 
 ```powershell
 .\.venv\Scripts\python.exe -m l20_official springvr-check `
-  --sdk-root 'D:\path\to\Spring_SDK' `
+  --host 0.0.0.0 --port 7652
+```
+
+校验 SDK 和 USB 后启动或复用 Miiglove：
+
+```powershell
+.\.venv\Scripts\python.exe -m l20_official springvr-check `
   --host 0.0.0.0 --port 7652 --launch
 ```
 
-### 独立接收 100 帧
+也可在主控制站“数据手套”页点击“启动并检查 Miiglove”。平台依次反馈 SDK、
+USB、驱动、Miiglove 进程、UDP 绑定、协议帧、映射和关节数据完整性。
 
-先关闭占用 7652 的 L20 GUI，保持 Miiglove 运行：
+### 4. 启动 L20 数据手套遥操
+
+左手：
+
+```powershell
+.\.venv\Scripts\python.exe -m l20_official gui `
+  --hand left --input springvr --springvr-retarget direct `
+  --viewer --dashboard --real-time --frames 0
+```
+
+右手：
+
+```powershell
+.\.venv\Scripts\python.exe -m l20_official gui `
+  --hand right --input springvr --springvr-retarget direct `
+  --viewer --dashboard --real-time --frames 0
+```
+
+推荐操作顺序：
+
+1. 佩戴手套、插入接收器并启动 GUI；
+2. 点击“启动并检查 Miiglove”，确认完整性项目通过；
+3. 五指完全张开，执行“快速张开同步（约 1 秒）”；
+4. 若拇指展开或对掌方向不准，保持四指张开，将拇指移向掌心/小指根部，执行
+   “拇指对掌确认（约 2 秒）”；
+5. 在独立安全控制窗点击 `ARM / 武装`；
+6. 观察目标/实际 q16、最大追踪误差、FPS、帧龄与丢帧数。
+
+完整的直接重定位说明见
+[SpringVR 数据手套操作手册](docs/springvr-direct-retarget-usage.md)。
+
+### 5. 单独监听真实 SDK 帧
+
+同一时刻只能有一个程序绑定 UDP 7652。先关闭 L20 GUI，再运行：
 
 ```powershell
 .\.venv\Scripts\python.exe -m l20_official springvr-listen `
   --host 0.0.0.0 --port 7652 --count 100 --timeout 1.0
 ```
 
-同一时刻只能有一个程序绑定 7652。“UDP 已绑定”只代表端口可用，必须同时看到计数器递增、有效帧增加和非零 FPS 才代表 Miiglove 正在发包。
+只有计数器持续递增、有效帧增加且 FPS 非零，才表示 Miiglove 正在发包。
 
-## 推荐操作流程
+## 方式二：相机手势遥操
 
-1. 戴好手套并连接 USB 接收器；
-2. 启动 L20 SpringVR GUI；
-3. 点击“启动并检查 Miiglove”；
-4. 确认 SDK、USB、Miiglove、UDP、协议帧、映射和 16 路关节数据全部通过；
-5. 五指完全张开并保持稳定，点击“快速张开同步（约1秒）”；
-6. 状态变为“会话张开零位”后，检查五指条形图；
-7. 如需提高拇指对掌准确度，保持其他四指张开，把拇指移向小指根部或掌心并保持最终姿势；
-8. 点击“拇指对掌确认（约1秒）”，保持到状态变为“会话对掌轴”；
-9. 在独立安全控制窗点击 `ARM / 武装`；
-10. 观察模型动作、帧龄和最大 q16 跟踪误差。
+### 1. 安装相机与 WSL 依赖
 
-张开同步后，16 路目标以官方 L20“张开”预设为基线，左右手 `thumb_joint0` 均约为 `-0.297 rad`。同步和拇指轴只保存在当前会话，不写用户校准文件；重新启动后恢复默认。
+完成基础安装后，以普通 PowerShell 执行：
 
-## 独立安全控制窗
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\setup_camera_wsl.ps1
+```
 
-主控制站启动时会同时显示“L20 遥操安全控制”窗口，默认置顶。关闭该窗口只会隐藏，可从主窗口“遥操作与诊断”页重新打开。
+脚本会安装 Windows MediaPipe/OpenCV、下载并校验官方手部模型、检出固定版本的
+dex-retargeting，并在 WSL Ubuntu 22.04 中安装 Pinocchio/优化器环境。首次安装
+下载量较大，通常需要较长时间。
 
-| 按钮 | 行为 |
-|---|---|
-| `ARM / 武装` | 七项完整性通过、数据新鲜且未急停时开始遥操 |
-| `HOLD / 保持` | 冻结当前模型姿势，不继续跟随手套 |
-| `继续` | 仅在仍处于武装且健康时解除保持 |
-| `DISARM / 解除武装` | 结束遥操，后续必须再次显式 ARM |
-| `急停` | 立即锁存急停并保持，任何状态下优先执行 |
-| `复位急停` | 只解除急停锁存，不会自动 ARM 或恢复动作 |
+验证左右手相机链：
 
-窗口持续显示输入模式、左右手、设备 ID、FPS、帧龄、看门狗、完整性通过数、张开参考、拇指轴来源和目标/实际 q16 最大绝对误差。急停锁存期间两个窗口的 ARM 都会禁用，运行时也会忽略 ARM 请求。
+```powershell
+.\.venv\Scripts\python.exe -m l20_official camera-validate --hand both
+```
 
-## 主窗口反馈
+正常结果应同时确认 `camera=true`、`mediapipe=true`、`wsl=true` 和
+`q16=16`。这条命令验证软件环境，不等于已经目视确认真实相机动作。
 
-| 显示 | 含义 |
-|---|---|
-| FPS / age | SDK 有效帧率和最后有效帧年龄 |
-| 总帧 / 有效 / 拒绝 | 接收和协议校验结果 |
-| 丢帧 / 乱序 | 厂商计数器间隙或倒退 |
-| 48 四元数 | Miiglove 提供的局部骨骼方向及模长 |
-| 五指弯曲 / 侧摆 | 当前直映射摘要 |
-| 16 路关节条 | L20 q16 归一化值、死区和限位 |
-| target / actual q16 | 目标关节与 MuJoCo 实际位置 |
-| 最大跟踪误差 | 16 路目标与实际位置的最大绝对差 |
-| 完整性 | SDK、USB、Miiglove、UDP、协议、映射和关节数据准入 |
+### 2. 启动真实相机遥操
 
-连续 150 ms 没有有效帧时，看门狗自动 HOLD 并 DISARM。数据恢复后不会自动重新武装。
-
-## 没有数据手套时演示
-
-可使用仓库内样例回放验证 GUI、模型、轨迹和安全边界：
+默认摄像头控制右手：
 
 ```powershell
 .\.venv\Scripts\python.exe -m l20_official gui `
-  --hand right `
-  --input replay --replay-path data\glove_sample.jsonl `
-  --tactile replay --tactile-replay-path data\tactile_sample.jsonl `
-  --viewer --dashboard --real-time `
-  --frames 600
+  --hand right --input camera --camera 0 `
+  --viewer --dashboard --real-time --frames 0
 ```
 
-也可查看官方静态动作：
+第二个摄像头控制左手：
+
+```powershell
+.\.venv\Scripts\python.exe -m l20_official gui `
+  --hand left --input camera --camera 1 `
+  --viewer --dashboard --real-time --frames 0
+```
+
+启动后会显示 MuJoCo 模型、主控制站和独立相机骨骼窗口。画面按自拍方式镜像；
+`WRONG_HAND` 表示识别到的左右手与 `--hand` 不一致。WSL 优化器首次冷启动可能
+需要 20–30 秒，此时相机画面仍应继续显示。
+
+相机模式默认在第一帧有效优化结果到达后自动武装。如需手动确认后再控制，可添加
+`--no-camera-auto-arm`。
+
+### 3. 用样例视频验证整条相机链
+
+安装脚本完成后，可用 dex-retargeting 官方样例视频做无摄像头验收：
+
+```powershell
+.\.venv\Scripts\python.exe -m l20_official camera-smoke `
+  --hand left `
+  --video ".upstream\dex-retargeting\example\vector_retargeting\data\human_hand_video.mp4" `
+  --frames 120
+```
+
+成功时应返回退出码 0，并报告 `landmark_frames>0`、`command_frames>0` 和
+`moved=true`。详细原理和排障见
+[相机手势遥操操作手册](docs/camera-dex-retargeting-usage.md)。
+
+## 界面反馈与安全控制
+
+数据手套窗口重点显示：
+
+- 真实 FPS、最新帧帧龄、总帧、有效/拒绝/丢失/乱序帧；
+- 48 个四元数的 `x/y/z/w`、模长与状态；
+- 手指弯曲/侧摆、L20 16 路目标 q16、实际 q16 与最大误差；
+- SDK、USB、Miiglove、UDP、协议、映射和关节数据完整性。
+
+相机窗口重点显示：
+
+- 原始相机画面、21 点骨骼、识别手别和置信度；
+- `TRACKING / WRONG_HAND / LOST / FATAL`；
+- WSL 优化器状态、关键点帧数、命令帧数和 L20 q16。
+
+独立安全控制窗提供 `ARM`、`HOLD`、`继续`、`DISARM`、`急停` 和“复位急停”。
+急停具有最高优先级；复位急停不会自动重新武装。连续 150 ms 无有效数据时，平台
+会自动保持并解除武装，数据恢复后仍需按当前模式的安全策略重新武装。
+
+## 无硬件自动复现
+
+没有手套时可运行仓库内数据回放：
+
+```powershell
+.\.venv\Scripts\python.exe -m l20_official gui `
+  --hand right --input replay --replay-path data\glove_sample.jsonl `
+  --tactile replay --tactile-replay-path data\tactile_sample.jsonl `
+  --viewer --dashboard --real-time --frames 600
+```
+
+查看官方静态动作：
 
 ```powershell
 .\.venv\Scripts\python.exe -m l20_sim run --hand right --preset 张开
 .\.venv\Scripts\python.exe -m l20_sim list-presets
 ```
 
+相机模式的无摄像头自动验证使用上一节的 `camera-smoke` 样例视频。
+
 ## 常见问题
 
-| 问题 | 检查与处理 |
+| 现象 | 处理 |
 |---|---|
-| `usb_ok=false` | 在设备管理器确认 `VID_7651&PID_7651` 当前在线；`CM_PROB_PHANTOM` 表示只有历史实例，需重新插接接收器 |
-| `libusb0=Stopped` | 先确认接收器在线，再检查厂商驱动安装和服务状态；无设备时服务停止并不代表 L20 解析错误 |
-| UDP 已绑定但没有帧 | 在 Miiglove 开启 SDK UDP，核对 7652、目标 IP 和 `local` 坐标系 |
-| 端口占用 | 关闭其他 GUI、`springvr-listen` 或调试程序，再点“重新检查 UDP” |
-| Windows 防火墙提示 | 绑定 `0.0.0.0` 时可能出现；按本机或组织网络安全策略决定，不要关闭防火墙 |
-| FPS 为 0、age 超时 | 检查 Miiglove 是否实际发包；150 ms 后平台会自动 DISARM |
-| ARM 按钮不可用 | 展开完整性详情，修复所有失败项并确认未急停、帧未陈旧 |
-| 四指正常但拇指不展开 | 五指完全张开后执行“快速张开同步（约1秒）” |
-| 拇指对掌方向不准 | 完成张开同步后，在最终对掌姿势执行“拇指对掌确认（约1秒）” |
-| 动作恢复后仍不跟随 | 安全设计不会自动 ARM，请重新检查完整性后显式武装 |
+| `sdk_ok=false` | 确认克隆完整且 `Spring_SDK/` 存在；不要只复制 Python 源码 |
+| `usb_ok=false` | 检查 `VID_7651&PID_7651` 是否为当前在线设备；历史幽灵设备不算连接 |
+| Miiglove 有手套、L20 FPS 为 0 | 在 Miiglove 开启 SDK UDP，核对本机 IP、端口 7652 和防火墙 |
+| UDP 端口占用 | 关闭另一个 GUI、`springvr-listen` 或调试接收器，同一端口只保留一个监听者 |
+| 四指正常、拇指不展开 | 五指张开后执行“快速张开同步”，再按需执行“拇指对掌确认” |
+| 相机打不开 | 检查 `--camera 0/1`、摄像头权限和是否被会议软件占用 |
+| 相机画面有手但模型不动 | 查看手别、`TRACKING`、WSL READY 和命令帧数；先运行 `camera-validate` |
+| WSL 长时间未就绪 | 确认 Ubuntu 22.04 可启动，并重新运行 `scripts\setup_camera_wsl.ps1` |
+| 模型响应后停止 | 检查看门狗、HOLD、急停锁存和数据帧龄；恢复后按安全策略重新武装 |
 
-## 开发与验证
+## 开发验证
 
 ```powershell
 $env:QT_QPA_PLATFORM='offscreen'
@@ -237,72 +305,81 @@ $env:QT_QPA_PLATFORM='offscreen'
 git diff --check
 ```
 
-当前发布基线为 `443 passed`。左右手验证均为 `ok=true`、`mapping=sdk_urdf`、`hardware_output=false`。完整测试证据见 [docs/verification.md](docs/verification.md)。
+测试证据和硬件/软件验收边界见 [验证记录](docs/verification.md)。
 
-## 项目结构
+## 项目结构与第三方许可
 
 ```text
-assets/l20/                 左右手官方 URDF、MJCF 和 STL
-config/                     L20 映射与平台配置
-data/                       官方预设和可提交的样例数据
-docs/                       操作手册、设计与验证记录
-scripts/setup_windows.ps1   Windows 安装和冒烟检查
-src/l20_official/           遥操、SpringVR、Qt、安全与反馈
-src/l20_sim/                MuJoCo/PyBullet 仿真基础平台
-tests/                      全项目自动化测试
+Spring_SDK/                Miiglove、USB 驱动、DLL 与 Unity SDK 厂商包
+assets/l20/                左右手 L20 官方 URDF、MJCF、STL
+config/                    L20 映射、相机和 SpringVR 配置
+data/                      可提交的手套、相机关键点、触觉和动作样例
+docs/                      相机/手套操作手册、设计与验证记录
+scripts/                   Windows 基础安装和相机 WSL 安装脚本
+src/l20_official/          统一遥操运行时、输入适配器、GUI 与安全控制
+src/l20_sim/               MuJoCo/PyBullet 仿真基础平台
+tests/                     自动化测试
 ```
 
-详细文档：
-
-- [SpringVR SDK 直映射操作手册](docs/springvr-direct-retarget-usage.md)
-- [官方 L20 遥操与传感 GUI](docs/official-l20-teleop-usage.md)
-- [SpringVR 三动作校准兼容模式](docs/springvr-glove-teleop-usage.md)
-- [完整验证记录](docs/verification.md)
-
-## 官方资产与许可证
-
-- L20 协议、动作和 SDK 映射来自 [linkerhand-ros2-sdk](https://github.com/linker-bot/linkerhand-ros2-sdk)，固定提交 `5f4f36c660843f7fc26990348d49b402ed9fac48`；
-- L20 URDF、MJCF、mesh 和仿真映射来自 [linkerhand-sim](https://github.com/linker-bot/linkerhand-sim)，固定提交 `539f03b2a96bd1456db0b5ff2abeee14326207d2`；
-- 文件来源和 SHA-256 见 [assets/UPSTREAM.md](assets/UPSTREAM.md)；
-- 项目许可证见 [LICENSE](LICENSE) 和 [LICENSES](LICENSES)；
-- SpringVR/Miiglove SDK、驱动和厂商程序由其权利人提供，不包含在本仓库许可证或发布内容中。
+- 项目自研代码使用 [Apache-2.0](LICENSE)；
+- L20 协议与映射来自
+  [linkerhand-ros2-sdk](https://github.com/linker-bot/linkerhand-ros2-sdk)；
+- L20 模型来自 [linkerhand-sim](https://github.com/linker-bot/linkerhand-sim)；
+- dex-retargeting 由相机安装脚本固定版本检出，不直接复制到主源码树；
+- `Spring_SDK/` 是用户要求一并发布的第三方厂商包。随包只发现 libusb-win32
+  安装器许可证，未发现覆盖全部 SpringVR/Miiglove 二进制的完整再分发许可证；
+  项目的 Apache-2.0 不自动覆盖该目录，使用和再分发前请自行确认厂商授权。
 
 ## 本机常用命令
 
-以下命令按本项目开发机路径整理，可直接复制到 PowerShell。运行 `springvr-listen` 前先关闭占用 7652 的 GUI。
+以下命令按当前开发电脑路径整理，可逐段复制到 PowerShell：
 
 ```powershell
 # 进入项目
 cd D:\yezq\26.7.11_L20_controll
 
-# 首次安装或修复环境（Python 3.12）
+# 首次基础安装或修复 Python 3.12 环境
 $Python312 = py -3.12 -c "import sys; print(sys.executable)"
 powershell -ExecutionPolicy Bypass -File scripts\setup_windows.ps1 -PythonPath $Python312
 
-# 验证左右手模型、映射和硬件禁用边界
+# 验证左右手 L20 模型和硬件禁用边界
 .\.venv\Scripts\python.exe -m l20_official validate --hand both
 
-# 一键检查并启动/复用 Miiglove
-.\.venv\Scripts\python.exe -m l20_official springvr-check --sdk-root 'D:\yezq\Spring_SDK' --host 0.0.0.0 --port 7652 --launch
+# 数据手套：打开仓库内 Miiglove
+& '.\Spring_SDK\Miiglove.2022.11.10\Miiglove\Miiglove.2022.11.10.exe'
 
-# 独立接收 100 个真实 SDK UDP 帧（需要先关闭 L20 GUI）
+# 数据手套：一键检查/启动 Miiglove 和 UDP
+.\.venv\Scripts\python.exe -m l20_official springvr-check --host 0.0.0.0 --port 7652 --launch
+
+# 数据手套：左手 L20
+.\.venv\Scripts\python.exe -m l20_official gui --hand left --input springvr --springvr-retarget direct --viewer --dashboard --real-time --frames 0
+
+# 数据手套：右手 L20
+.\.venv\Scripts\python.exe -m l20_official gui --hand right --input springvr --springvr-retarget direct --viewer --dashboard --real-time --frames 0
+
+# 数据手套：单独接收 100 帧（运行前关闭占用 7652 的 L20 GUI）
 .\.venv\Scripts\python.exe -m l20_official springvr-listen --host 0.0.0.0 --port 7652 --count 100 --timeout 1.0
 
-# 左手：主数据窗 + 独立安全窗 + MuJoCo
-.\.venv\Scripts\python.exe -m l20_official gui --hand left --input springvr --springvr-retarget direct --springvr-sdk-root 'D:\yezq\Spring_SDK' --viewer --dashboard --real-time --frames 0
+# 相机：首次安装 Windows/WSL 相机链
+powershell -ExecutionPolicy Bypass -File scripts\setup_camera_wsl.ps1
 
-# 右手：主数据窗 + 独立安全窗 + MuJoCo
-.\.venv\Scripts\python.exe -m l20_official gui --hand right --input springvr --springvr-retarget direct --springvr-sdk-root 'D:\yezq\Spring_SDK' --viewer --dashboard --real-time --frames 0
+# 相机：验证左右手依赖和优化器
+.\.venv\Scripts\python.exe -m l20_official camera-validate --hand both
 
-# 无数据手套时运行样例回放
+# 相机：默认摄像头控制右手
+.\.venv\Scripts\python.exe -m l20_official gui --hand right --input camera --camera 0 --viewer --dashboard --real-time --frames 0
+
+# 相机：第二个摄像头控制左手
+.\.venv\Scripts\python.exe -m l20_official gui --hand left --input camera --camera 1 --viewer --dashboard --real-time --frames 0
+
+# 无手套/无相机：样例回放
 .\.venv\Scripts\python.exe -m l20_official gui --hand right --input replay --replay-path data\glove_sample.jsonl --tactile replay --tactile-replay-path data\tactile_sample.jsonl --viewer --dashboard --real-time --frames 600
 
-# 全量自动化测试
+# 完整测试
 $env:QT_QPA_PLATFORM='offscreen'
 .\.venv\Scripts\python.exe -m pytest -q
 
-# 查看帮助
+# 查看所有入口和 GUI 参数
 .\.venv\Scripts\python.exe -m l20_official --help
 .\.venv\Scripts\python.exe -m l20_official gui --help
-.\.venv\Scripts\python.exe -m l20_official springvr-check --help
 ```
