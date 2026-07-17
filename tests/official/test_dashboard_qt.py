@@ -5,6 +5,7 @@ import os
 from queue import Queue
 
 import numpy as np
+import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -19,6 +20,8 @@ from l20_official.dashboard import (
 from l20_official.dashboard_model import DashboardState
 from l20_official.camera_frames import CameraDiagnostics, CameraDisplayFrame
 from l20_official.frames import RuntimeSnapshot, SafetyEvent
+from l20_official.pico_frames import PicoFeedback, PicoHealth, PicoJointMetric
+from l20_official.pico_protocol import PicoHandFrame
 from l20_official.protocol import OfficialCommand20, SDK_URDF_JOINT_TO_SLOT
 from l20_official.springvr_frames import (
     SpringVrAction,
@@ -100,11 +103,79 @@ def springvr_feedback(
     )
 
 
-def test_dashboard_has_six_tabs_twenty_sliders_and_48_quaternion_rows() -> None:
+def pico_feedback(
+    *,
+    frame_hand: str | None = "right",
+    tracked: bool = True,
+    stale: bool = False,
+    ready: bool = True,
+    source: tuple[str, int] | None = ("10.0.0.8", 53120),
+    checks: tuple[tuple[str, bool, str], ...] | None = None,
+    saturated_joint: str | None = None,
+) -> PicoFeedback:
+    frame = None
+    if frame_hand is not None:
+        frame = PicoHandFrame(
+            sequence=42,
+            hand=frame_hand,
+            tracked=tracked,
+            source_time_us=123_456,
+            joint_mask=(1 << 26) - 1 if tracked else 0,
+            positions=((0.0, 0.0, 0.0),) * 26,
+            received_at=1.0,
+            source=source or ("10.0.0.8", 53120),
+        )
+    health = PicoHealth(
+        total=125,
+        valid=120,
+        rejected=5,
+        dropped=3,
+        out_of_order=2,
+        fps=60.0,
+        frame_age_ms=12.5 if frame is not None else None,
+        stale=stale,
+        tracked=tracked and frame is not None,
+        last_sequence=42 if frame is not None else None,
+        last_error="",
+        source=source,
+    )
+    integrity = checks or tuple(
+        (name, True, "")
+        for name in ("udp", "source", "hand", "tracking", "mapping")
+    )
+    metrics = tuple(
+        PicoJointMetric(
+            name,
+            (index + 1) / 16.0,
+            index == 0,
+            name == saturated_joint,
+        )
+        for index, name in enumerate(SDK_URDF_JOINT_TO_SLOT)
+    )
+    return PicoFeedback(
+        selected_hand="right",
+        listen_address=("0.0.0.0", 15030),
+        frame=frame,
+        health=health,
+        command=OfficialCommand20.from_values(range(20)),
+        target_q16=tuple(float(index) for index in range(16)),
+        actual_q16=tuple(float(index) + 0.25 for index in range(16)),
+        valid_joint_count=26 if tracked and frame is not None else 0,
+        ready=ready,
+        status_message="PICO hand tracking ready" if ready else "not ready",
+        integrity_checks=integrity,
+        joint_metrics=metrics,
+        finger_flexion=(0.1, 0.2, 0.3, 0.4, 0.5),
+        lateral=(-0.5, -0.25, 0.0, 0.25, 0.5),
+    )
+
+
+def test_dashboard_has_seven_tabs_twenty_sliders_and_48_quaternion_rows() -> None:
     application = app()
     window = ControlStationWindow(queues(), DashboardState.initial("right"))
     assert [window.tabs.tabText(i) for i in range(window.tabs.count())] == [
-        "关节控制", "触觉传感", "原始轨迹", "遥操作与诊断", "摄像头遥操", "数据手套"
+        "关节控制", "触觉传感", "原始轨迹", "遥操作与诊断", "摄像头遥操", "数据手套",
+        "PICO 头显",
     ]
     assert len(window.joint_sliders) == 20
     assert all(not window.joint_sliders[i].isEnabled() for i in range(11, 15))
@@ -121,6 +192,225 @@ def test_dashboard_has_six_tabs_twenty_sliders_and_48_quaternion_rows() -> None:
     assert window.springvr_posture_group.isCheckable()
     assert not window.springvr_posture_group.isChecked()
     assert window.springvr_table.isHidden()
+    window.close()
+    application.processEvents()
+
+
+def test_pico_tab_is_read_only_and_contains_only_pico_feedback() -> None:
+    application = app()
+    window = ControlStationWindow(
+        queues(), DashboardState.initial("right", input_mode="pico")
+    )
+
+    assert {
+        group.title() for group in window.pico_page.findChildren(QtWidgets.QGroupBox)
+    } == {"连接与数据流", "五指摘要", "q16 映射", "安全与完整性"}
+    assert set(window.pico_finger_status) == {
+        "thumb", "index", "middle", "ring", "little"
+    }
+    assert all(
+        isinstance(label, QtWidgets.QLabel)
+        for label in (
+            window.pico_endpoint_status,
+            window.pico_stream_status,
+            window.pico_counter_status,
+            window.pico_target_q16_status,
+            window.pico_actual_q16_status,
+            window.pico_tracking_error_status,
+            window.pico_control_status,
+            window.pico_integrity_status,
+            window.pico_next_step,
+            *window.pico_finger_status.values(),
+        )
+    )
+    assert window.pico_page.findChildren(QtWidgets.QPushButton) == []
+    page_text = "\n".join(
+        label.text() for label in window.pico_page.findChildren(QtWidgets.QLabel)
+    )
+    assert "Miiglove" not in page_text
+    assert "摄像头" not in page_text
+
+    window.close()
+    application.processEvents()
+
+
+def test_pico_mode_starts_with_every_arm_button_disabled_until_feedback() -> None:
+    application = app()
+    window = ControlStationWindow(
+        queues(), DashboardState.initial("right", input_mode="pico")
+    )
+
+    assert not window.arm_button.isEnabled()
+    assert not window.camera_arm_button.isEnabled()
+    assert not window.safety_window.arm_button.isEnabled()
+
+    window.close()
+    application.processEvents()
+
+
+def test_pico_feedback_updates_stream_fingers_q16_and_integrity() -> None:
+    application = app()
+    window = ControlStationWindow(
+        queues(), DashboardState.initial("right", input_mode="pico")
+    )
+
+    window.update_pico(pico_feedback())
+
+    assert all(
+        term in window.pico_endpoint_status.text()
+        for term in ("0.0.0.0:15030", "10.0.0.8:53120")
+    )
+    assert all(
+        term in window.pico_stream_status.text()
+        for term in ("手=right", "60.0 FPS", "12.5 ms", "sequence=42", "26/26")
+    )
+    assert all(
+        term in window.pico_counter_status.text()
+        for term in ("总帧=125", "有效=120", "拒绝=5", "丢帧=3", "乱序=2")
+    )
+    assert "弯曲 10%" in window.pico_finger_status["thumb"].text()
+    assert "侧摆/对掌 -50%" in window.pico_finger_status["thumb"].text()
+    assert "弯曲 50%" in window.pico_finger_status["little"].text()
+    assert "15.0000" in window.pico_target_q16_status.text()
+    assert "15.2500" in window.pico_actual_q16_status.text()
+    assert "0.2500" in window.pico_tracking_error_status.text()
+    assert "thumb_joint0" in window.pico_mapping_status.text()
+    assert "5/5" in window.pico_integrity_status.text()
+    assert "可以 ARM" in window.pico_next_step.text()
+    assert window.arm_button.isEnabled()
+    assert window.camera_arm_button.isEnabled()
+    assert window.safety_window.arm_button.isEnabled()
+
+    window.close()
+    application.processEvents()
+
+
+def _pico_checks(failed: str | None = None) -> tuple[tuple[str, bool, str], ...]:
+    return tuple(
+        (name, name != failed, "failed" if name == failed else "")
+        for name in ("udp", "source", "hand", "tracking", "mapping")
+    )
+
+
+@pytest.mark.parametrize(
+    ("feedback", "expected", "arm_enabled"),
+    (
+        (
+            pico_feedback(
+                frame_hand=None,
+                tracked=False,
+                stale=True,
+                ready=False,
+                source=None,
+                checks=_pico_checks("source"),
+            ),
+            "同一局域网",
+            False,
+        ),
+        (
+            pico_feedback(
+                frame_hand="left",
+                ready=False,
+                checks=_pico_checks("hand"),
+            ),
+            "--hand right",
+            False,
+        ),
+        (
+            pico_feedback(
+                tracked=False,
+                ready=False,
+                checks=_pico_checks("tracking"),
+            ),
+            "移回头显视野",
+            False,
+        ),
+        (
+            pico_feedback(
+                stale=True,
+                ready=False,
+                checks=_pico_checks("tracking"),
+            ),
+            "数据已超时",
+            False,
+        ),
+        (
+            pico_feedback(saturated_joint="little_joint2"),
+            "关节限位",
+            True,
+        ),
+    ),
+    ids=("searching", "wrong-hand", "tracking-lost", "stale", "saturated"),
+)
+def test_pico_feedback_gives_explicit_next_step_and_gates_arm(
+    feedback: PicoFeedback, expected: str, arm_enabled: bool
+) -> None:
+    application = app()
+    window = ControlStationWindow(
+        queues(), DashboardState.initial("right", input_mode="pico")
+    )
+
+    window.update_pico(feedback)
+
+    assert expected in window.pico_next_step.text()
+    assert window.arm_button.isEnabled() is arm_enabled
+    assert window.camera_arm_button.isEnabled() is arm_enabled
+    assert window.safety_window.arm_button.isEnabled() is arm_enabled
+    if expected == "关节限位":
+        assert "little_joint2" in window.pico_mapping_status.text()
+
+    window.close()
+    application.processEvents()
+
+
+def test_pico_estop_overrides_ready_feedback_for_every_arm_button() -> None:
+    application = app()
+    window = ControlStationWindow(
+        queues(), DashboardState.initial("right", input_mode="pico")
+    )
+    feedback = pico_feedback()
+    window.update_pico(feedback)
+
+    window.update_control_state(
+        RuntimeSnapshot(
+            1.0,
+            feedback.command,
+            estopped=True,
+            input_mode="pico",
+        )
+    )
+
+    assert "急停=是" in window.pico_control_status.text()
+    assert not window.arm_button.isEnabled()
+    assert not window.camera_arm_button.isEnabled()
+    assert not window.safety_window.arm_button.isEnabled()
+
+    window.close()
+    application.processEvents()
+
+
+def test_runtime_snapshot_updates_pico_feedback_when_present() -> None:
+    application = app()
+    channel = queues()
+    window = ControlStationWindow(
+        channel, DashboardState.initial("right", input_mode="pico")
+    )
+    feedback = pico_feedback()
+    channel.snapshots.put(
+        RuntimeSnapshot(
+            0.25,
+            feedback.command,
+            input_mode="pico",
+            pico=feedback,
+        )
+    )
+
+    window._consume_snapshots()
+
+    assert "60.0 FPS" in window.pico_stream_status.text()
+    assert "10.0.0.8:53120" in window.pico_endpoint_status.text()
+    assert window.arm_button.isEnabled()
+
     window.close()
     application.processEvents()
 

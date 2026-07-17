@@ -15,6 +15,7 @@ import pyqtgraph as pg
 from .dashboard_model import DashboardReducer, DashboardState
 from .camera_frames import CameraDisplayFrame
 from .frames import RuntimeSnapshot, SafetyEvent
+from .pico_frames import PicoFeedback
 from .protocol import SDK_URDF_JOINT_TO_SLOT
 from .springvr_frames import SpringVrAction, SpringVrFeedback
 from .springvr_protocol import BONE_NAMES, hand_bone_indices
@@ -116,6 +117,19 @@ def springvr_arm_ready(
     )
 
 
+def pico_arm_ready(input_mode: str, feedback: PicoFeedback | None) -> bool:
+    """Return whether immutable PICO diagnostics admit a manual ARM request."""
+
+    if input_mode != "pico":
+        return True
+    return (
+        feedback is not None
+        and feedback.ready
+        and bool(feedback.integrity_checks)
+        and all(ok for _name, ok, _detail in feedback.integrity_checks)
+    )
+
+
 class CameraPreviewWindow(QtWidgets.QMainWindow):
     def __init__(self, queues: DashboardQueues, hand: str) -> None:
         super().__init__()
@@ -164,6 +178,7 @@ class SafetyControlWindow(QtWidgets.QMainWindow):
         self._allow_close = False
         self._estopped = False
         self._springvr_feedback: SpringVrFeedback | None = None
+        self._pico_feedback: PicoFeedback | None = None
         self.setWindowTitle(f"L20 遥操安全控制 - {state.hand}")
         self.resize(520, 520)
         self.setWindowFlag(QtCore.Qt.WindowStaysOnTopHint, True)
@@ -196,7 +211,7 @@ class SafetyControlWindow(QtWidgets.QMainWindow):
         self.estop_button.setStyleSheet(
             "background:#b00000;color:white;font-size:17px;font-weight:bold"
         )
-        self.arm_button.setEnabled(state.input_mode != "springvr")
+        self.arm_button.setEnabled(state.input_mode not in {"springvr", "pico"})
         layout.addLayout(grid)
 
         self.stream_status = QtWidgets.QLabel(
@@ -263,10 +278,44 @@ class SafetyControlWindow(QtWidgets.QMainWindow):
             self.tracking_error.setText("最大跟踪误差 q16: --")
         self._refresh_arm_enabled()
 
+    def update_pico(self, feedback: PicoFeedback) -> None:
+        self._pico_feedback = feedback
+        health = feedback.health
+        frame = feedback.frame
+        source = "--" if health.source is None else f"{health.source[0]}:{health.source[1]}"
+        age = "--" if health.frame_age_ms is None else f"{health.frame_age_ms:.1f}"
+        sequence = "--" if frame is None else str(frame.sequence)
+        self.stream_status.setText(
+            f"输入={self.input_mode} | 手={self.hand} | source={source}\n"
+            f"FPS={health.fps:.1f} | age={age} ms | sequence={sequence} | "
+            f"看门狗={'超时' if health.stale else '正常'}"
+        )
+        passed = sum(ok for _name, ok, _detail in feedback.integrity_checks)
+        total = len(feedback.integrity_checks)
+        self.integrity_status.setText(
+            f"完整性: {passed}/{total} {'通过' if total and passed == total else '未通过'}"
+        )
+        self.mapping_status.setText(
+            f"PICO 映射={'就绪' if feedback.ready else '未就绪'} | "
+            f"有效关节={feedback.valid_joint_count}/26"
+        )
+        if feedback.target_q16 and len(feedback.target_q16) == len(feedback.actual_q16):
+            maximum = max(
+                abs(target - actual)
+                for target, actual in zip(
+                    feedback.target_q16, feedback.actual_q16, strict=True
+                )
+            )
+            self.tracking_error.setText(f"最大跟踪误差 q16: {maximum:.4f} rad")
+        else:
+            self.tracking_error.setText("最大跟踪误差 q16: --")
+        self._refresh_arm_enabled()
+
     def _refresh_arm_enabled(self) -> None:
         self.arm_button.setEnabled(
             not self._estopped
             and springvr_arm_ready(self.input_mode, self._springvr_feedback)
+            and pico_arm_ready(self.input_mode, self._pico_feedback)
         )
 
     def force_close(self) -> None:
@@ -287,6 +336,11 @@ class ControlStationWindow(QtWidgets.QMainWindow):
         self.queues = queues
         self.reducer = DashboardReducer(state)
         self._last_springvr_feedback: SpringVrFeedback | None = None
+        self._last_pico_feedback: PicoFeedback | None = None
+        self._pico_armed = False
+        self._pico_hold = False
+        self._pico_estopped = False
+        self._pico_watchdog_stale = True
         self.setWindowTitle(f"LinkerHand L20 官方仿真控制站 - {state.hand}")
         self.resize(1280, 900)
         central = QtWidgets.QWidget()
@@ -304,6 +358,7 @@ class ControlStationWindow(QtWidgets.QMainWindow):
         self._build_diagnostics_tab(state)
         self._build_camera_tab()
         self._build_springvr_tab(state)
+        self._build_pico_tab()
         self.safety_window = SafetyControlWindow(queues, state)
         self.safety_window.show()
         self.preview_window: CameraPreviewWindow | None = None
@@ -397,7 +452,9 @@ class ControlStationWindow(QtWidgets.QMainWindow):
             layout.addWidget(button)
             if event is SafetyEvent.ARM:
                 self.arm_button = button
-                self.arm_button.setEnabled(state.input_mode != "springvr")
+                self.arm_button.setEnabled(
+                    state.input_mode not in {"springvr", "pico"}
+                )
         self.show_safety_button = QtWidgets.QPushButton("显示安全控制窗")
         self.show_safety_button.clicked.connect(
             lambda _checked=False: self.safety_window.show()
@@ -418,7 +475,7 @@ class ControlStationWindow(QtWidgets.QMainWindow):
         )
         self.camera_arm_button = QtWidgets.QPushButton("武装摄像头遥操")
         self.camera_arm_button.setEnabled(
-            self.reducer.state.input_mode != "springvr"
+            self.reducer.state.input_mode not in {"springvr", "pico"}
         )
         self.camera_arm_button.clicked.connect(
             lambda _checked=False: self.queues.events.put(SafetyEvent.ARM)
@@ -665,6 +722,94 @@ class ControlStationWindow(QtWidgets.QMainWindow):
         scroll.setWidget(self.springvr_page)
         self.tabs.addTab(scroll, "数据手套")
 
+    def _build_pico_tab(self) -> None:
+        self.pico_page = QtWidgets.QWidget()
+        page_layout = QtWidgets.QVBoxLayout(self.pico_page)
+
+        connection_group = QtWidgets.QGroupBox("连接与数据流")
+        connection_layout = QtWidgets.QVBoxLayout(connection_group)
+        self.pico_endpoint_status = QtWidgets.QLabel(
+            "本地监听: -- | 已发现头显: --"
+        )
+        self.pico_stream_status = QtWidgets.QLabel(
+            "手=-- | tracking=-- | 0.0 FPS | age=-- ms | sequence=-- | 有效关节=0/26"
+        )
+        self.pico_counter_status = QtWidgets.QLabel(
+            "总帧=0 | 有效=0 | 拒绝=0 | 丢帧=0 | 乱序=0"
+        )
+        for label in (
+            self.pico_endpoint_status,
+            self.pico_stream_status,
+            self.pico_counter_status,
+        ):
+            label.setWordWrap(True)
+            connection_layout.addWidget(label)
+        page_layout.addWidget(connection_group)
+
+        finger_group = QtWidgets.QGroupBox("五指摘要")
+        finger_layout = QtWidgets.QGridLayout(finger_group)
+        finger_titles = {
+            "thumb": "拇指",
+            "index": "食指",
+            "middle": "中指",
+            "ring": "无名指",
+            "little": "小指",
+        }
+        self.pico_finger_status: dict[str, QtWidgets.QLabel] = {}
+        for row, (finger, title) in enumerate(finger_titles.items()):
+            label = QtWidgets.QLabel(f"{title}: 弯曲 -- | 侧摆/对掌 --")
+            self.pico_finger_status[finger] = label
+            finger_layout.addWidget(label, row, 0)
+        page_layout.addWidget(finger_group)
+
+        mapping_group = QtWidgets.QGroupBox("q16 映射")
+        mapping_layout = QtWidgets.QVBoxLayout(mapping_group)
+        self.pico_target_q16_status = QtWidgets.QLabel("target q16: --")
+        self.pico_actual_q16_status = QtWidgets.QLabel("actual q16: --")
+        self.pico_tracking_error_status = QtWidgets.QLabel(
+            "最大跟踪误差 q16: --"
+        )
+        self.pico_mapping_status = QtWidgets.QLabel(
+            "关节映射: 等待数据 | 死区=-- | 限位=--"
+        )
+        for label in (
+            self.pico_target_q16_status,
+            self.pico_actual_q16_status,
+            self.pico_tracking_error_status,
+            self.pico_mapping_status,
+        ):
+            label.setWordWrap(True)
+            mapping_layout.addWidget(label)
+        page_layout.addWidget(mapping_group)
+
+        integrity_group = QtWidgets.QGroupBox("安全与完整性")
+        integrity_layout = QtWidgets.QVBoxLayout(integrity_group)
+        self.pico_control_status = QtWidgets.QLabel(
+            "武装=否 | 保持=否 | 急停=否 | 看门狗=超时"
+        )
+        self.pico_integrity_status = QtWidgets.QLabel("PICO 完整性: 0/5 未通过")
+        self.pico_integrity_details = QtWidgets.QLabel(
+            "UDP 监听 / 头显来源 / 选定手 / 手部追踪 / 关节映射"
+        )
+        self.pico_next_step = QtWidgets.QLabel(
+            "下一步：启动 PICO 头显桥接应用并保持在同一局域网。"
+        )
+        for label in (
+            self.pico_control_status,
+            self.pico_integrity_status,
+            self.pico_integrity_details,
+            self.pico_next_step,
+        ):
+            label.setWordWrap(True)
+            integrity_layout.addWidget(label)
+        page_layout.addWidget(integrity_group)
+        page_layout.addStretch(1)
+
+        scroll = QtWidgets.QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setWidget(self.pico_page)
+        self.tabs.addTab(scroll, "PICO 头显")
+
     def _slider_changed(self, slot: int, value: int) -> None:
         self.reducer.slider_event(slot, value)
         self.joint_values[slot].setText(str(value))
@@ -908,6 +1053,157 @@ class ControlStationWindow(QtWidgets.QMainWindow):
         )
         self.safety_window.update_springvr(feedback)
 
+    def update_pico(self, feedback: PicoFeedback) -> None:
+        self._last_pico_feedback = feedback
+        health = feedback.health
+        frame = feedback.frame
+        listen = f"{feedback.listen_address[0]}:{feedback.listen_address[1]}"
+        source = (
+            "--"
+            if health.source is None
+            else f"{health.source[0]}:{health.source[1]}"
+        )
+        self.pico_endpoint_status.setText(
+            f"本地监听: {listen} | 已发现头显: {source}"
+        )
+        age = "--" if health.frame_age_ms is None else f"{health.frame_age_ms:.1f}"
+        sequence = "--" if health.last_sequence is None else str(health.last_sequence)
+        self.pico_stream_status.setText(
+            f"手={feedback.selected_hand} | "
+            f"tracking={'是' if health.tracked else '否'} | {health.fps:.1f} FPS | "
+            f"age={age} ms | sequence={sequence} | "
+            f"有效关节={feedback.valid_joint_count}/26"
+        )
+        self.pico_counter_status.setText(
+            f"总帧={health.total} | 有效={health.valid} | 拒绝={health.rejected} | "
+            f"丢帧={health.dropped} | 乱序={health.out_of_order} | "
+            f"错误={health.last_error or '--'}"
+        )
+
+        finger_keys = ("thumb", "index", "middle", "ring", "little")
+        finger_titles = ("拇指", "食指", "中指", "无名指", "小指")
+        for index, (finger, title) in enumerate(zip(finger_keys, finger_titles)):
+            flexion = (
+                feedback.finger_flexion[index]
+                if index < len(feedback.finger_flexion)
+                else None
+            )
+            lateral = (
+                feedback.lateral[index] if index < len(feedback.lateral) else None
+            )
+            flexion_text = "--" if flexion is None else f"{flexion * 100:.0f}%"
+            lateral_text = "--" if lateral is None else f"{lateral * 100:+.0f}%"
+            self.pico_finger_status[finger].setText(
+                f"{title}: 弯曲 {flexion_text} | 侧摆/对掌 {lateral_text}"
+            )
+
+        target = ", ".join(f"{value:.4f}" for value in feedback.target_q16)
+        actual = ", ".join(f"{value:.4f}" for value in feedback.actual_q16)
+        self.pico_target_q16_status.setText(
+            f"target q16: [{target}]" if target else "target q16: --"
+        )
+        self.pico_actual_q16_status.setText(
+            f"actual q16: [{actual}]" if actual else "actual q16: --"
+        )
+        if feedback.target_q16 and len(feedback.target_q16) == len(feedback.actual_q16):
+            maximum = max(
+                abs(target_value - actual_value)
+                for target_value, actual_value in zip(
+                    feedback.target_q16, feedback.actual_q16, strict=True
+                )
+            )
+            self.pico_tracking_error_status.setText(
+                f"最大跟踪误差 q16: {maximum:.4f} rad"
+            )
+        else:
+            self.pico_tracking_error_status.setText("最大跟踪误差 q16: --")
+        deadzones = tuple(
+            metric.name for metric in feedback.joint_metrics if metric.deadzone
+        )
+        saturated = tuple(
+            metric.name for metric in feedback.joint_metrics if metric.saturated
+        )
+        self.pico_mapping_status.setText(
+            f"关节映射: {len(feedback.joint_metrics)}/16 | "
+            f"死区={', '.join(deadzones) or '无'} | "
+            f"关节限位={', '.join(saturated) or '无'}"
+        )
+
+        checks = feedback.integrity_checks
+        passed_count = sum(ok for _name, ok, _detail in checks)
+        all_passed = bool(checks) and passed_count == len(checks)
+        self.pico_integrity_status.setText(
+            f"PICO 完整性: {passed_count}/{len(checks)} "
+            f"{'通过' if all_passed else '未通过'}"
+        )
+        check_names = {
+            "udp": "UDP 监听",
+            "source": "头显来源",
+            "hand": "选定手",
+            "tracking": "手部追踪",
+            "mapping": "关节映射",
+        }
+        self.pico_integrity_details.setText(
+            "\n".join(
+                f"{'✓' if ok else '✗'} {check_names.get(name, name)}: "
+                f"{'通过' if ok else '未通过'}{f' — {detail}' if detail else ''}"
+                for name, ok, detail in checks
+            )
+            or "无完整性数据"
+        )
+        if feedback.ready:
+            if saturated:
+                next_step = (
+                    "下一步：追踪已就绪，但映射触及关节限位；请减小手势幅度后再观察仿真。"
+                )
+            else:
+                next_step = "下一步：PICO 手部追踪已就绪，可以 ARM 并观察仿真动作。"
+        elif frame is None or health.source is None:
+            next_step = (
+                "下一步：确认头显与主机在同一局域网，并启动 PICO 头显桥接应用。"
+            )
+        elif frame.hand != feedback.selected_hand:
+            next_step = (
+                f"下一步：当前命令为 --hand {feedback.selected_hand}，但收到 {frame.hand} 手；"
+                f"请追踪 {feedback.selected_hand} 手，"
+                f"或改用 --hand {frame.hand}。"
+            )
+        elif not health.tracked:
+            next_step = (
+                f"下一步：{feedback.selected_hand} 手追踪已丢失；请将手移回头显视野。"
+            )
+        elif health.stale:
+            next_step = (
+                "下一步：PICO 数据已超时；请检查局域网、头显应用和 UDP 端口。"
+            )
+        else:
+            next_step = (
+                f"下一步：PICO 尚未就绪；请按完整性失败项排查。"
+                f" 状态={feedback.status_message or '--'}"
+            )
+        self.pico_next_step.setText(next_step)
+
+        self._pico_watchdog_stale = health.stale
+        self._refresh_pico_control_status()
+        arm_enabled = (
+            not self._pico_estopped
+            and springvr_arm_ready(
+                self.reducer.state.input_mode, self._last_springvr_feedback
+            )
+            and pico_arm_ready(self.reducer.state.input_mode, feedback)
+        )
+        self.arm_button.setEnabled(arm_enabled)
+        self.camera_arm_button.setEnabled(arm_enabled)
+        self.safety_window.update_pico(feedback)
+
+    def _refresh_pico_control_status(self) -> None:
+        self.pico_control_status.setText(
+            f"武装={'是' if self._pico_armed else '否'} | "
+            f"保持={'是' if self._pico_hold else '否'} | "
+            f"急停={'是' if self._pico_estopped else '否'} | "
+            f"看门狗={'超时' if self._pico_watchdog_stale else '正常'}"
+        )
+
     def _refresh_springvr_control_status(self) -> None:
         self.springvr_control_status.setText(
             f"武装={'是' if self._springvr_armed else '否'} | "
@@ -921,15 +1217,22 @@ class ControlStationWindow(QtWidgets.QMainWindow):
         self._springvr_armed = snapshot.armed
         self._springvr_hold = snapshot.hold
         self._springvr_estopped = snapshot.estopped
+        self._pico_armed = snapshot.armed
+        self._pico_hold = snapshot.hold
+        self._pico_estopped = snapshot.estopped
         arm_enabled = (
             not snapshot.estopped
             and springvr_arm_ready(
                 self.reducer.state.input_mode, self._last_springvr_feedback
             )
+            and pico_arm_ready(
+                self.reducer.state.input_mode, self._last_pico_feedback
+            )
         )
         self.arm_button.setEnabled(arm_enabled)
         self.camera_arm_button.setEnabled(arm_enabled)
         self._refresh_springvr_control_status()
+        self._refresh_pico_control_status()
         self.diagnostics.setText(
             f"映射: {self.reducer.state.mapping_profile}\n"
             f"输入: {snapshot.input_mode}\n"
@@ -964,6 +1267,8 @@ class ControlStationWindow(QtWidgets.QMainWindow):
                 self.update_camera(latest.camera)
             if isinstance(latest.springvr, SpringVrFeedback):
                 self.update_springvr(latest.springvr)
+            if isinstance(latest.pico, PicoFeedback):
+                self.update_pico(latest.pico)
         elif isinstance(latest, TactileFrame):
             self.update_tactile(latest)
         elif latest is None:
