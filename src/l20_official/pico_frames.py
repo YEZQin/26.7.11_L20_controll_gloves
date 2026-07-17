@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .protocol import OfficialCommand20
-from .pico_protocol import SourceEndpoint
+from .pico_protocol import PicoHandFrame, SourceEndpoint
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,3 +36,21 @@ class PicoRetargetResult:
     joints: tuple[PicoJointMetric, ...]
     finger_flexion: tuple[float, float, float, float, float]
     lateral: tuple[float, float, float, float, float]
+
+
+@dataclass(frozen=True, slots=True)
+class PicoFeedback:
+    selected_hand: str
+    listen_address: SourceEndpoint
+    frame: PicoHandFrame | None
+    health: PicoHealth
+    command: OfficialCommand20
+    target_q16: tuple[float, ...]
+    actual_q16: tuple[float, ...]
+    valid_joint_count: int
+    ready: bool
+    status_message: str
+    integrity_checks: tuple[tuple[str, bool, str], ...]
+    joint_metrics: tuple[PicoJointMetric, ...] = ()
+    finger_flexion: tuple[float, ...] = ()
+    lateral: tuple[float, ...] = ()

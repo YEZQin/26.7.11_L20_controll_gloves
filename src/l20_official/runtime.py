@@ -23,6 +23,11 @@ from .camera_teleop import CameraWorkerConfig, CameraWorkerUpdate, run_camera_wo
 from .dashboard_model import DashboardState
 from .frames import ControlMode, RuntimeSnapshot, SafetyEvent, SourceFrame
 from .glove import GloveReplay, GloveRetargeter, UdpGloveReceiver
+from .pico_frames import PicoFeedback, PicoRetargetResult
+from .pico_health import PicoHealthMonitor
+from .pico_protocol import PicoHandFrame
+from .pico_receiver import PicoUdpReceiver
+from .pico_retargeting import PicoHandRetargeter
 from .protocol import OfficialCommand20, OfficialL20Mapper
 from .springvr_calibration import (
     CalibrationStage,
@@ -48,6 +53,7 @@ SPRINGVR_AUTO_DEVICE_MAX_GAP_SECONDS = 0.150
 SPRINGVR_CALIBRATION_SAMPLE_PERIOD_SECONDS = 1.0 / 30.0
 DEFAULT_COMMAND_SMOOTHING_RATE = 600.0
 CAMERA_COMMAND_SMOOTHING_RATE = 3000.0
+PICO_COMMAND_SMOOTHING_RATE = 3000.0
 SPRINGVR_COMMAND_SMOOTHING_RATE = 6000.0
 
 
@@ -68,6 +74,9 @@ class RuntimeConfig:
     camera_width: int = 1280
     camera_height: int = 720
     camera_auto_arm: bool = False
+    pico_host: str = "0.0.0.0"
+    pico_port: int = 15030
+    pico_auto_arm: bool = True
     springvr_sdk_root: Path | None = None
     springvr_host: str = "0.0.0.0"
     springvr_port: int = 7652
@@ -79,8 +88,12 @@ class RuntimeConfig:
     def __post_init__(self) -> None:
         if self.hand not in {"left", "right"}:
             raise ValueError("hand must be left or right")
-        if self.input not in {"manual", "glove", "replay", "camera", "ros2", "springvr"}:
-            raise ValueError("input must be manual, glove, replay, camera, ros2 or springvr")
+        if self.input not in {
+            "manual", "glove", "replay", "camera", "ros2", "springvr", "pico"
+        }:
+            raise ValueError(
+                "input must be manual, glove, replay, camera, ros2, springvr or pico"
+            )
         if self.tactile not in {"simulated", "replay", "ros2"}:
             raise ValueError("tactile must be simulated, replay or ros2")
         if not 0 <= self.glove_port <= 65535:
@@ -91,6 +104,10 @@ class RuntimeConfig:
             raise ValueError("replay tactile requires tactile_replay_path")
         if self.camera_width < 1 or self.camera_height < 1:
             raise ValueError("camera dimensions must be positive")
+        if not self.pico_host:
+            raise ValueError("pico_host must not be empty")
+        if not 0 <= self.pico_port <= 65535:
+            raise ValueError("pico_port must be 0..65535")
         if not self.springvr_host:
             raise ValueError("springvr_host must not be empty")
         if not 0 <= self.springvr_port <= 65535:
@@ -166,6 +183,9 @@ class OfficialRuntime:
         dashboard_target: Callable[[RuntimeQueues, DashboardState], int] = _default_dashboard_target,
         backend: MujocoBackend | None = None,
         camera_target: Callable[[CameraWorkerConfig, Any, Any], None] = run_camera_worker,
+        pico_receiver: PicoUdpReceiver | None = None,
+        pico_receiver_factory: Callable[[str, int], PicoUdpReceiver] = PicoUdpReceiver,
+        pico_clock: Callable[[], float] = time.perf_counter,
         springvr_receiver: SpringVrUdpReceiver | None = None,
         springvr_launcher: MiigloveLauncher | None = None,
         springvr_receiver_factory: Callable[[str, int], SpringVrUdpReceiver] = SpringVrUdpReceiver,
@@ -187,6 +207,7 @@ class OfficialRuntime:
         self.arbiter = ControlArbiter(self.safe_command)
         smoothing_rate = {
             "camera": CAMERA_COMMAND_SMOOTHING_RATE,
+            "pico": PICO_COMMAND_SMOOTHING_RATE,
             "springvr": SPRINGVR_COMMAND_SMOOTHING_RATE,
         }.get(config.input, DEFAULT_COMMAND_SMOOTHING_RATE)
         self.smoother = CommandSmoother(
@@ -199,11 +220,13 @@ class OfficialRuntime:
             "camera": ControlMode.CAMERA,
             "ros2": ControlMode.ROS2,
             "springvr": ControlMode.SPRINGVR,
+            "pico": ControlMode.PICO,
         }[config.input]
         self.arbiter.select_mode(mode, now=0.0)
         if mode in {ControlMode.GLOVE, ControlMode.ROS2}:
             self.arbiter.arm(now=0.0)
         self._camera_auto_arm_pending = mode is ControlMode.CAMERA and config.camera_auto_arm
+        self._pico_auto_arm_pending = mode is ControlMode.PICO and config.pico_auto_arm
         self._context = multiprocessing.get_context("spawn")
         self.queues = RuntimeQueues(
             self._context.Queue(maxsize=1), self._context.Queue(), self._context.Queue(maxsize=1),
@@ -219,6 +242,21 @@ class OfficialRuntime:
         self.camera_command_frames = 0
         self.glove_receiver: UdpGloveReceiver | None = None
         self.glove_retargeter = GloveRetargeter()
+        self.pico_receiver = pico_receiver if config.input == "pico" else None
+        self._pico_receiver_factory = pico_receiver_factory
+        self._pico_clock = pico_clock
+        self.pico_health = PicoHealthMonitor(stale_seconds=0.150)
+        self.pico_frame: PicoHandFrame | None = None
+        self.pico_command = self.safe_command
+        self.pico_retargeter = (
+            PicoHandRetargeter(config.hand) if config.input == "pico" else None
+        )
+        self._pico_result: PicoRetargetResult | None = None
+        self._pico_had_valid_frame = False
+        self._pico_was_stale = True
+        self._pico_last_wall_now = 0.0
+        self._pico_source_sequence = 0
+        self._pico_actual_q16: tuple[float, ...] = ()
         self.sequence = 0
         self.replay = iter(GloveReplay(config.replay_path)) if config.replay_path else None
         self.tactile_replay = iter(TactileReplay(config.tactile_replay_path)) if config.tactile_replay_path else None
@@ -729,6 +767,13 @@ class OfficialRuntime:
         )
         self.dashboard_process.start()
 
+    def _start_pico(self) -> None:
+        if self.config.input != "pico" or self.pico_receiver is not None:
+            return
+        self.pico_receiver = self._pico_receiver_factory(
+            self.config.pico_host, self.config.pico_port
+        )
+
     def _start_camera(self) -> None:
         if self.config.input != "camera":
             return
@@ -776,6 +821,166 @@ class OfficialRuntime:
                 self._camera_auto_arm_pending = False
             self.arbiter.ingest(SourceFrame(now, frame.sequence, "camera", frame.hand, frame.command))
 
+    def _poll_pico(self, now: float, *, wall_now: float) -> None:
+        self._pico_last_wall_now = wall_now
+        receiver = self.pico_receiver
+        latest: tuple[PicoHandFrame, PicoRetargetResult] | None = None
+        if receiver is not None:
+            while True:
+                try:
+                    frame = receiver.receive_once(timeout=0.0)
+                except (BlockingIOError, TimeoutError, socket.timeout):
+                    break
+                except ValueError as exc:
+                    self.pico_health.reject(str(exc))
+                    self._pico_result = None
+                    latest = None
+                    self._handle_safety_event(SafetyEvent.DISARM, now=now)
+                    continue
+                except OSError as exc:
+                    message = f"PICO UDP receive failed: {exc}"
+                    self.pico_health.reject(message)
+                    self._pico_result = None
+                    latest = None
+                    self._handle_safety_event(SafetyEvent.DISARM, now=now)
+                    try:
+                        receiver.close()
+                    finally:
+                        self.pico_receiver = None
+                    break
+                if frame is None:
+                    continue
+                if frame.hand != self.config.hand:
+                    self.pico_health.reject(
+                        f"PICO frame hand {frame.hand!r} does not match selected "
+                        f"hand {self.config.hand!r}"
+                    )
+                    continue
+                if not frame.tracked:
+                    accepted = self.pico_health.tracking_lost(frame)
+                    if accepted:
+                        self.pico_frame = frame
+                    self._pico_result = None
+                    latest = None
+                    if self._pico_had_valid_frame:
+                        self._handle_safety_event(SafetyEvent.DISARM, now=now)
+                    continue
+                retargeter = self.pico_retargeter
+                if retargeter is None:
+                    self.pico_health.reject("PICO retargeter is unavailable")
+                    self._pico_result = None
+                    latest = None
+                    self._handle_safety_event(SafetyEvent.DISARM, now=now)
+                    continue
+                try:
+                    result = retargeter.map(frame)
+                except ValueError as exc:
+                    self.pico_health.reject(str(exc))
+                    self._pico_result = None
+                    latest = None
+                    self._handle_safety_event(SafetyEvent.DISARM, now=now)
+                    continue
+                if not self.pico_health.accept(frame):
+                    self._pico_result = None
+                    latest = None
+                    self._handle_safety_event(SafetyEvent.DISARM, now=now)
+                    continue
+                self.pico_frame = frame
+                self.pico_command = result.command
+                self._pico_result = result
+                self._pico_had_valid_frame = True
+                latest = (frame, result)
+        stale = self.pico_health.snapshot(wall_now).stale
+        if (
+            stale
+            and self._pico_had_valid_frame
+            and (not self._pico_was_stale or latest is not None)
+        ):
+            self._handle_safety_event(SafetyEvent.DISARM, now=now)
+        elif latest is not None:
+            frame, result = latest
+            if self._pico_auto_arm_pending and not self.arbiter.estopped:
+                self.arbiter.arm(now=now)
+                self._pico_auto_arm_pending = False
+            self._pico_source_sequence += 1
+            self.arbiter.ingest(
+                SourceFrame(
+                    now,
+                    self._pico_source_sequence,
+                    "pico",
+                    frame.hand,
+                    result.command,
+                )
+            )
+        self._pico_was_stale = stale
+
+    def _pico_can_arm(self) -> bool:
+        frame = self.pico_frame
+        health = self.pico_health.snapshot(self._pico_last_wall_now)
+        return (
+            self.pico_receiver is not None
+            and frame is not None
+            and frame.hand == self.config.hand
+            and frame.tracked
+            and health.tracked
+            and not health.stale
+            and self._pico_result is not None
+        )
+
+    def _pico_feedback(self, *, wall_now: float) -> PicoFeedback:
+        health = self.pico_health.snapshot(wall_now)
+        receiver = self.pico_receiver
+        address = (
+            receiver.address
+            if receiver is not None
+            else (self.config.pico_host, self.config.pico_port)
+        )
+        result = self._pico_result
+        udp_ok = receiver is not None
+        source_ok = health.source is not None
+        hand_ok = self.pico_frame is not None and self.pico_frame.hand == self.config.hand
+        tracking_ok = health.tracked and not health.stale
+        mapping_ok = result is not None
+        ready = udp_ok and source_ok and hand_ok and tracking_ok and mapping_ok
+        if not udp_ok:
+            status_message = "PICO UDP receiver is not bound"
+        elif not source_ok:
+            status_message = "waiting for PICO headset"
+        elif health.last_error:
+            status_message = health.last_error
+        elif health.stale:
+            status_message = "PICO pose stream is stale"
+        elif not health.tracked:
+            status_message = "PICO hand tracking is lost"
+        elif not mapping_ok:
+            status_message = "waiting for valid PICO mapping"
+        else:
+            status_message = "PICO hand tracking ready"
+        integrity_checks = (
+            ("udp", udp_ok, f"{address[0]}:{address[1]}"),
+            ("source", source_ok, str(health.source or "")),
+            ("hand", hand_ok, self.config.hand),
+            ("tracking", tracking_ok, health.last_error),
+            ("mapping", mapping_ok, health.last_error),
+        )
+        frame = self.pico_frame
+        return PicoFeedback(
+            selected_hand=self.config.hand,
+            listen_address=(str(address[0]), int(address[1])),
+            frame=frame,
+            health=health,
+            command=self.pico_command,
+            target_q16=tuple(self.mapper.to_q16(self.pico_command).values()),
+            actual_q16=self._pico_actual_q16,
+            valid_joint_count=frame.joint_mask.bit_count() if frame is not None else 0,
+            ready=ready,
+            status_message=status_message,
+            integrity_checks=integrity_checks,
+            joint_metrics=result.joints if result is not None else (),
+            finger_flexion=result.finger_flexion if result is not None else (),
+            lateral=result.lateral if result is not None else (),
+        )
+
     def _handle_safety_event(self, event: SafetyEvent, *, now: float) -> None:
         selected = SafetyEvent(event)
         if selected is SafetyEvent.ARM and self.arbiter.estopped:
@@ -787,6 +992,13 @@ class OfficialRuntime:
         ):
             self.arbiter.handle(SafetyEvent.DISARM, now=now)
             return
+        if (
+            selected is SafetyEvent.ARM
+            and self.config.input == "pico"
+            and not self._pico_can_arm()
+        ):
+            self.arbiter.handle(SafetyEvent.DISARM, now=now)
+            return
         if selected in {
             SafetyEvent.HOLD,
             SafetyEvent.DISARM,
@@ -794,6 +1006,7 @@ class OfficialRuntime:
             SafetyEvent.RESET_ESTOP,
         }:
             self._camera_auto_arm_pending = False
+            self._pico_auto_arm_pending = False
         self.arbiter.handle(selected, now=now)
 
     def _drain_events(self, now: float) -> None:
@@ -1191,6 +1404,7 @@ class OfficialRuntime:
         exitcode: int | None = None
         alive = False
         try:
+            self._start_pico()
             self._start_springvr()
             self._start_dashboard()
             self._start_camera()
@@ -1219,6 +1433,8 @@ class OfficialRuntime:
                 self._drain_events(now)
                 self._drain_manual(now)
                 self._poll_glove(now)
+                if self.config.input == "pico":
+                    self._poll_pico(now, wall_now=self._pico_clock())
                 if self.config.input == "springvr":
                     self._poll_springvr(now, wall_now=self._springvr_clock())
                 self._poll_replay(now)
@@ -1248,6 +1464,11 @@ class OfficialRuntime:
                 self._springvr_actual_q16 = tuple(
                     state.positions[name]
                     for name in self.mapper.to_q16(self.springvr_command)
+                    if name in state.positions
+                )
+                self._pico_actual_q16 = tuple(
+                    state.positions[name]
+                    for name in self.mapper.to_q16(self.pico_command)
                     if name in state.positions
                 )
                 final_time = state.simulation_time
@@ -1281,6 +1502,11 @@ class OfficialRuntime:
                             if self.config.input == "springvr"
                             else None
                         ),
+                        pico=(
+                            self._pico_feedback(wall_now=self._pico_clock())
+                            if self.config.input == "pico"
+                            else None
+                        ),
                     ),
                 )
                 frames += 1
@@ -1309,6 +1535,7 @@ class OfficialRuntime:
                     setattr(self, attribute, None)
 
             cleanup(lambda: close_resource("glove_receiver"))
+            cleanup(lambda: close_resource("pico_receiver"))
             cleanup(lambda: close_resource("springvr_receiver"))
             camera_result = cleanup(self._shutdown_camera)
             if isinstance(camera_result, tuple) and len(camera_result) == 2:

@@ -7,7 +7,13 @@ from .protocol import OfficialCommand20
 
 
 WATCHDOG_MODES = frozenset(
-    {ControlMode.GLOVE, ControlMode.CAMERA, ControlMode.ROS2, ControlMode.SPRINGVR}
+    {
+        ControlMode.GLOVE,
+        ControlMode.CAMERA,
+        ControlMode.ROS2,
+        ControlMode.SPRINGVR,
+        ControlMode.PICO,
+    }
 )
 
 
@@ -56,7 +62,7 @@ class ControlArbiter:
     def select_mode(self, mode: ControlMode, *, now: float) -> None:
         self.mode = ControlMode(mode)
         self.armed = False
-        self.hold = self.mode is ControlMode.SPRINGVR
+        self.hold = self.mode in {ControlMode.SPRINGVR, ControlMode.PICO}
         self.last_frame_at = now
         self.pending = True
 
@@ -94,7 +100,7 @@ class ControlArbiter:
         self.last_frame_at = now
 
     def ingest(self, frame: SourceFrame) -> bool:
-        if self.estopped or frame.source != self.mode.value:
+        if self.estopped or self.hold or frame.source != self.mode.value:
             return False
         if self.mode in WATCHDOG_MODES and not self.armed:
             return False
