@@ -4,6 +4,7 @@ import pytest
 
 from l20_official.pico_protocol import (
     PICO_JOINT_COUNT,
+    PICO_MAGIC,
     PICO_PACKET_SIZE,
     PicoHandFrame,
     decode_pico_packet,
@@ -73,6 +74,10 @@ def test_packet_round_trip_uses_documented_340_byte_layout() -> None:
     assert decoded.positions == frame.positions
     assert decoded.received_at == 9.0
     assert decoded.source == frame.source
+
+
+def test_magic_is_the_exact_nul_terminated_wire_literal() -> None:
+    assert PICO_MAGIC == b"L20PICO\x00"
 
 
 @pytest.mark.parametrize("size", [PICO_PACKET_SIZE - 1, PICO_PACKET_SIZE + 1])

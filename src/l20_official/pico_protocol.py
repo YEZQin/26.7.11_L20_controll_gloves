@@ -5,7 +5,7 @@ import math
 import struct
 
 
-PICO_MAGIC = b"L20PICO1"
+PICO_MAGIC = b"L20PICO\x00"
 PICO_VERSION = 1
 PICO_JOINT_COUNT = 26
 PICO_PACKET = struct.Struct("<8sBBHIQI78f")

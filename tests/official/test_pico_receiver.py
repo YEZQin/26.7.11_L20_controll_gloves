@@ -65,7 +65,7 @@ def test_receiver_ignores_unrelated_ascii_but_propagates_malformed_pico_packets(
             sender.sendto(b"not a PICO packet", receiver.address)
             assert receiver.receive_once(timeout=1.0) is None
 
-            sender.sendto(b"L20PICO1", receiver.address)
+            sender.sendto(b"L20PICO\x00", receiver.address)
             with pytest.raises(ValueError, match="length"):
                 receiver.receive_once(timeout=1.0)
 
