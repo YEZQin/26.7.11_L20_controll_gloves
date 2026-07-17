@@ -1,0 +1,2 @@
+# Keep the bundled vendor SDK byte-for-byte identical on every platform.
+Spring_SDK/** -text
