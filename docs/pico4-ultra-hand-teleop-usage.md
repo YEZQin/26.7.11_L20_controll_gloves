@@ -29,14 +29,15 @@ PICO 包和版本固定在仓库的 [manifest](../pico_unity_bridge/Packages/man
    PICO SDK 二进制复制进 Python 仓库。
 2. 在 Unity 菜单执行 **L20 PICO/Configure Android Project**。它配置 Android、OpenXR、PICO 手部
    跟踪、`Hands Only`、高频 60 Hz、网络权限和包名 `com.yezqin.l20picobridge`。
-3. 打开 **File/Build Settings**，选择 Android；建议勾选 Development Build，并将场景
-   `Assets/L20Pico/L20PicoBridge.unity` 加入构建列表。执行 Build，以下把输出示例记为
-   `pico_unity_bridge\Builds\L20PicoBridge.apk`。
-4. 在已授权 USB 调试的头显上安装并启动（如输出路径不同，替换为实际 APK 路径）：
+3. 在 Unity 菜单执行 **L20 PICO/Build Android Development**。它会先重复验证项目配置，再构建
+   `Assets/L20Pico/L20PicoBridge.unity`，固定输出为
+   `pico_unity_bridge\Builds\L20PicoBridge-development.apk`。若改用 **File/Build Settings** 手工构建，
+   必须在下方安装命令中替换为手工选择的实际 APK 路径。
+4. 在已授权 USB 调试的头显上安装并启动：
 
 ```powershell
 adb devices
-adb install -r pico_unity_bridge\Builds\L20PicoBridge.apk
+adb install -r pico_unity_bridge\Builds\L20PicoBridge-development.apk
 adb shell monkey -p com.yezqin.l20picobridge 1
 ```
 
@@ -74,8 +75,9 @@ New-NetFirewallRule -DisplayName 'L20 PICO UDP 15030' -Direction Inbound -Action
 .\.venv\Scripts\python.exe -m l20_official gui --hand right --input pico --pico-host 0.0.0.0 --pico-port 15030 --viewer --dashboard --real-time --frames 0
 ```
 
-默认 `--pico-auto-arm`：第一帧必须同时满足“已追踪、26 关节掩码完整、手别等于 `--hand`、协议解析成功、
-直接几何映射成功”才会自动 ARM。错误手、未追踪、坏包和退化几何不会成为控制帧。要把首次 ARM 改为人工确认，
+默认 `--pico-auto-arm`：第一帧必须同时满足“已追踪、22 个必需关节完整、手别等于 `--hand`、协议解析成功、
+直接几何映射成功”才会自动 ARM；四个掌骨关节索引 `6/11/16/21` 可选，不参与直接映射的必需掩码。
+错误手、未追踪、坏包和退化几何不会成为控制帧。要把首次 ARM 改为人工确认，
 在 GUI 命令末尾增加 `--no-pico-auto-arm`；此时先在 PICO 头显页确认流状态，再按 ARM。
 
 任何追踪丢失、映射/协议错误或 **150 ms** 内没有有效帧，都会进入 **HOLD/DISARM**。手势恢复仅在初始

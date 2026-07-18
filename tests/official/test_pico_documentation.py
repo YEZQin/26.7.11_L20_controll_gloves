@@ -85,6 +85,13 @@ def test_pico_guide_records_the_required_safe_operation_contract() -> None:
     for text in required:
         assert text in guide
 
+    assert "22 个必需关节" in guide
+    assert "6/11/16/21" in guide
+    assert "26 关节掩码完整" not in guide
+    assert "L20 PICO/Build Android Development" in guide
+    assert guide.count("pico_unity_bridge\\Builds\\L20PicoBridge-development.apk") >= 2
+    assert "pico_unity_bridge\\Builds\\L20PicoBridge.apk" not in guide
+
 
 def test_readme_and_verification_make_pico_a_peer_exclusive_mode() -> None:
     readme = README.read_text(encoding="utf-8")
