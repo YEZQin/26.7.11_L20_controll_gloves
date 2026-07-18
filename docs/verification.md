@@ -1,5 +1,42 @@
 # L20 MuJoCo 平台验证记录
 
+## 2026-07-18 PICO 4 Ultra 手势遥操：离线契约与待实机验收
+
+本次变更位于仅本地分支 `codex/pico4-ultra-hand-tracking`，保持 **SIMULATION ONLY /
+HARDWARE OUTPUT DISABLED**；未合并 `main`、未推送远程。PICO 输入与 camera、SpringVR 是互斥模式，
+仅 PICO 模式绑定 UDP `15030`，不会启动 PC 摄像头、MediaPipe/WSL、Miiglove 或 SpringVR。
+
+黄金包 `data/pico_hand_sample.bin` 由 Python `encode_pico_packet()` 生成：固定 340 字节、右手、
+sequence `42`、26 个关节全掩码。SHA-256：
+
+```text
+5a5d2c6c64a9dfb9763b1ebd475445174dfdf3efced066312399c480685cf40f
+```
+
+专门的 `tests/official/test_pico_documentation.py` 解码此文件，核对 SHA、选中手、映射 q20 和
+保留 raw20 槽 `11..14=255`，并把 README/操作手册的 PICO 安全契约作为文档回归测试。完整操作流程见
+[PICO 4 Ultra 手势遥操操作手册](pico4-ultra-hand-teleop-usage.md)，包括 PICO OS 5.13.0+、
+Hands Only/60 Hz、同一局域网和 Windows 防火墙、Unity Android 构建/ADB 安装、首帧 auto-arm、
+`--no-pico-auto-arm`、150 ms HOLD/DISARM 与 `hardware_output=false`。
+
+本机自动化只证明协议、映射、运行时、UI 和 Unity 静态/已有构建证据；不声称已完成 PICO 4 Ultra APK
+安装或真实佩戴手势方向的物理验收。实机验收需在操作者自己的头显、同一局域网及 Windows 主机上重新完成。
+
+本次最终软件验证记录：
+
+- PICO 协议、接收器、健康、映射、运行时、Unity 静态契约、文档契约、CLI、仲裁器和 Dashboard 组合：
+  **207 passed in 11.61s**；
+- 全项目（`QT_QPA_PLATFORM=offscreen`）：**567 passed in 30.50s**；
+- 黄金包单独解码/映射：`golden_ok=true bytes=340 hand=right sequence=42 mapped_q20=20`
+  且保留槽为 `(255.0, 255.0, 255.0, 255.0)`；
+- `validate --hand both`：左右手均为 `ok=true`、`mapping=sdk_urdf`、`hardware_output=false`；
+- 沿用并重新本地检查的 Task 5 Unity 证据：EditMode XML 为 **7/7 passed**，Android batch build log
+  以 return code 0 结束，APK `Builds/L20PicoBridge-development.apk` 为 39,787,981 字节、SHA-256
+  `9D66A150169083EFF6401888702C46316F0C5151549027BDF688D67385EBFDC4`。Task 6 没有修改 Unity，
+  因此没有重复构建。
+
+运行记录、检查命令和限制见 `.superpowers/sdd/pico-task-6-report.md`。
+
 ## 2026-07-16 SpringVR 低延迟、拇指展开与独立安全窗
 
 基线可用版本继续保存在 `codex/springvr-direct-retarget`；本次改进位于 `codex/springvr-fast-thumb-safety-panel`。Miiglove 仍是唯一 USB 读取者，L20 只消费 SDK UDP，平台仍为 **SIMULATION ONLY / HARDWARE OUTPUT DISABLED**。

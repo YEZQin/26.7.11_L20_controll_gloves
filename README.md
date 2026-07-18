@@ -18,18 +18,21 @@ LinkerHand L20 MuJoCo 手部遥操作平台。一个项目同时支持：
 > 输出开关。数据异常、跟踪丢失或超时会进入保持/解除武装，不能把本项目当作实体
 > 机械手安全控制器使用。
 
-## 两种实时输入模式
+## 三种实时输入模式
 
 | 模式 | 启动参数 | 输入数据 | 主要用途 |
 |---|---|---|---|
 | 数据手套 | `--input springvr` | Miiglove SDK UDP、48 个骨骼四元数 | 高帧率手指弯曲、侧摆和拇指对掌遥操 |
 | 相机手势 | `--input camera` | OpenCV 图像、MediaPipe 21 点手部骨骼 | 无需手套的视觉手势遥操 |
+| PICO 头显手势 | `--input pico` | PICO 4 Ultra Unity XR Hands、UDP 26 关节位置 | 无需 PC 摄像头/WSL/手套的头显手势遥操 |
 
-两个模式使用同一套 L20 模型、关节映射、仲裁器、150 ms 看门狗、急停逻辑和
-MuJoCo 后端。启动时只选择一个实时输入源，不能让相机和手套同时占用控制权。
+三个模式使用同一套 L20 模型、关节映射、仲裁器、150 ms 看门狗、急停逻辑和
+MuJoCo 后端。它们是互斥模式：启动时只选择一个实时输入源，不能让相机、SpringVR 手套和
+PICO 头显同时占用控制权；`--input pico` 不启动摄像头、MediaPipe/WSL、Miiglove 或 SpringVR。
 
 当前相机低延迟实现和数据手套快速映射都已位于 `main` 的统一代码中，不需要切换
-历史功能分支。
+历史功能分支。PICO 4 Ultra 的头显配置、构建、安装、诊断和实机验收边界见
+[PICO 4 Ultra 手势遥操操作手册](docs/pico4-ultra-hand-teleop-usage.md)。
 
 ## 统一数据流与安全边界
 
@@ -56,6 +59,16 @@ SpringVR 手套
   -> L20 q16 -> 安全仲裁 -> MuJoCo
 ```
 
+PICO 头显链路：
+
+```text
+PICO 4 Ultra 手部追踪
+  -> PICO OpenXR + Unity XR Hands（左右各 26 关节，最高 60 Hz）
+  -> Android PicoHandUdpBridge（发现/UDP 340 字节帧）
+  -> Windows PicoUdpReceiver + 直接几何映射
+  -> L20 q16 -> 安全仲裁 -> MuJoCo
+```
+
 ## 环境要求
 
 基础环境：
@@ -65,6 +78,8 @@ SpringVR 手套
 - Git、PowerShell 和可用的 OpenGL 显示环境；
 - 相机模式额外需要 WSL2 与 Ubuntu 22.04；
 - 数据手套模式需要 SpringVR 手套、USB 接收器及可用的 libusb-win32 驱动。
+- PICO 模式需要 PICO 4 Ultra（PICO OS 5.13.0+）、同一局域网、Hands Only/60 Hz、UDP 15030
+  入站防火墙规则，以及用于安装桥接 APK 的 Android Platform Tools；不需要 PC 摄像头、WSL 或手套。
 
 主要固定依赖包括 MuJoCo 3.10.0、NumPy 2.5.1、PyQt5 5.15.11、PyBullet
 3.2.7、MediaPipe 0.10.35、OpenCV 4.13.0.92 和 pytest 8.4.1。
