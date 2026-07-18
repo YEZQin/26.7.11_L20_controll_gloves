@@ -116,9 +116,27 @@ def test_udp_bridge_is_nonblocking_discovers_and_streams_both_dynamic_hands() ->
     assert_contains(source, r"rightHand")
     assert_contains(source, r"uint\s+_leftSequence")
     assert_contains(source, r"uint\s+_rightSequence")
-    assert_contains(source, r"Available\s*>\s*0")
     assert "Thread.Sleep" not in source
     assert ".ReceiveAsync(" not in source
+
+
+def test_udp_bridge_transmits_tracking_loss_frames() -> None:
+    source = read_project_file("Assets/L20Pico/PicoHandUdpBridge.cs")
+
+    assert_contains(source, r"SendHand\(subsystem\.leftHand,\s*0,")
+    assert_contains(source, r"SendHand\(subsystem\.rightHand,\s*1,")
+    assert "&& subsystem.leftHand.isTracked" not in source
+    assert "&& subsystem.rightHand.isTracked" not in source
+
+
+def test_udp_bridge_caps_receive_work_per_frame() -> None:
+    source = read_project_file("Assets/L20Pico/PicoHandUdpBridge.cs")
+
+    assert_contains(source, r"MaxReadyDatagramsPerFrame\s*=\s*\d+")
+    assert_contains(
+        source,
+        r"for\s*\([^;]*;[^;]*<\s*MaxReadyDatagramsPerFrame;[^)]*\).*?_udp\.Available\s*<=\s*0",
+    )
 
 
 def test_bridge_closes_socket_and_unsubscribes_on_pause_disable_and_quit() -> None:
@@ -134,12 +152,19 @@ def test_bridge_closes_socket_and_unsubscribes_on_pause_disable_and_quit() -> No
 def test_bootstrap_and_editor_configuration_cover_headset_runtime_and_build() -> None:
     bootstrap = read_project_file("Assets/L20Pico/PicoBridgeBootstrap.cs")
     configurator = read_project_file("Assets/L20Pico/Editor/PicoProjectConfigurator.cs")
+    manifest = json.loads(read_project_file("Packages/manifest.json"))
+    runtime_assembly = json.loads(read_project_file("Assets/L20Pico/L20Pico.asmdef"))
 
     assert "RuntimeInitializeOnLoadMethod" in bootstrap
     assert "RuntimeInitializeLoadType.BeforeSceneLoad" in bootstrap
     assert "PicoHandUdpBridge" in bootstrap
     assert "Camera.main" in bootstrap
     assert "TextMesh" in bootstrap
+    assert "UnityEngine.SpatialTracking" in bootstrap
+    assert_contains(bootstrap, r"AddComponent<TrackedPoseDriver>")
+    assert_contains(bootstrap, r"SetPoseSource\(\s*TrackedPoseDriver\.DeviceType\.GenericXRDevice")
+    assert "UnityEngine.SpatialTracking" in runtime_assembly["references"]
+    assert manifest["dependencies"]["com.unity.xr.legacyinputhelpers"] == "2.1.12"
 
     assert 'MenuItem("L20 PICO/Configure Android Project")' in configurator
     assert "using Unity.XR.OpenXR.Features.PICOSupport;" in configurator

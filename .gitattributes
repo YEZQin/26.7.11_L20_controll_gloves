@@ -1,2 +1,7 @@
 # Keep the bundled vendor SDK byte-for-byte identical on every platform.
 Spring_SDK/** -text
+
+# Unity YAML uses trailing spaces to represent empty scalar/list values.
+pico_unity_bridge/**/*.asset whitespace=-trailing-space
+pico_unity_bridge/**/*.meta whitespace=-trailing-space
+pico_unity_bridge/**/*.unity whitespace=-trailing-space

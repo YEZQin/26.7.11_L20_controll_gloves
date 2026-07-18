@@ -16,6 +16,7 @@ namespace L20Pico
         public const string ReadyMessage = "L20_READY_V1";
 
         const float DiscoveryIntervalSeconds = 1.0f;
+        const int MaxReadyDatagramsPerFrame = 16;
 
         static readonly byte[] DiscoverBytes = Encoding.ASCII.GetBytes(DiscoverMessage);
         static readonly byte[] ReadyBytes = Encoding.ASCII.GetBytes(ReadyMessage);
@@ -127,22 +128,13 @@ namespace L20Pico
                 return;
 
             var sourceTimeUs = (ulong)(Time.realtimeSinceStartupAsDouble * 1_000_000.0);
-            if ((updateSuccessFlags & XRHandSubsystem.UpdateSuccessFlags.LeftHandJoints) != 0
-                && subsystem.leftHand.isTracked)
+            unchecked
             {
-                unchecked
-                {
-                    SendHand(subsystem.leftHand, 0, ++_leftSequence, sourceTimeUs);
-                }
-            }
-
-            if ((updateSuccessFlags & XRHandSubsystem.UpdateSuccessFlags.RightHandJoints) != 0
-                && subsystem.rightHand.isTracked)
-            {
-                unchecked
-                {
-                    SendHand(subsystem.rightHand, 1, ++_rightSequence, sourceTimeUs);
-                }
+                // Send both states on every Dynamic update. An untracked XRHand encodes
+                // tracked=false with a zero mask so the host disarms immediately instead
+                // of waiting for its stale-frame watchdog.
+                SendHand(subsystem.leftHand, 0, ++_leftSequence, sourceTimeUs);
+                SendHand(subsystem.rightHand, 1, ++_rightSequence, sourceTimeUs);
             }
         }
 
@@ -153,8 +145,12 @@ namespace L20Pico
 
             try
             {
-                while (_udp.Available > 0)
+                for (var datagramIndex = 0;
+                     datagramIndex < MaxReadyDatagramsPerFrame;
+                     datagramIndex++)
                 {
+                    if (_udp.Available <= 0)
+                        break;
                     var source = new IPEndPoint(IPAddress.Any, 0);
                     var payload = _udp.Receive(ref source);
                     if (ByteArraysEqual(payload, ReadyBytes))

@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.SpatialTracking;
 
 namespace L20Pico
 {
@@ -30,6 +31,12 @@ namespace L20Pico
                 camera.backgroundColor = Color.black;
                 camera.nearClipPlane = 0.05f;
                 camera.stereoTargetEye = StereoTargetEyeMask.Both;
+                var poseDriver = cameraObject.AddComponent<TrackedPoseDriver>();
+                poseDriver.SetPoseSource(
+                    TrackedPoseDriver.DeviceType.GenericXRDevice,
+                    TrackedPoseDriver.TrackedPose.Center);
+                poseDriver.trackingType = TrackedPoseDriver.TrackingType.RotationAndPosition;
+                poseDriver.updateType = TrackedPoseDriver.UpdateType.UpdateAndBeforeRender;
                 if (Object.FindObjectOfType<AudioListener>() == null)
                     cameraObject.AddComponent<AudioListener>();
                 Object.DontDestroyOnLoad(cameraObject);
