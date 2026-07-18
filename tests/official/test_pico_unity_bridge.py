@@ -127,6 +127,18 @@ def test_udp_bridge_transmits_tracking_loss_frames() -> None:
     assert_contains(source, r"SendHand\(subsystem\.rightHand,\s*1,")
     assert "&& subsystem.leftHand.isTracked" not in source
     assert "&& subsystem.rightHand.isTracked" not in source
+    assert_contains(
+        source,
+        r"leftJointsUpdated\s*=\s*\(updateSuccessFlags\s*&\s*XRHandSubsystem\.UpdateSuccessFlags\.LeftHandJoints\)\s*!=\s*0",
+    )
+    assert_contains(
+        source,
+        r"rightJointsUpdated\s*=\s*\(updateSuccessFlags\s*&\s*XRHandSubsystem\.UpdateSuccessFlags\.RightHandJoints\)\s*!=\s*0",
+    )
+    assert_contains(source, r"SendHand\([^;]*leftJointsUpdated\s*\)")
+    assert_contains(source, r"SendHand\([^;]*rightJointsUpdated\s*\)")
+    assert_contains(source, r"jointsUpdated\s*&&\s*hand\.isTracked")
+    assert_contains(source, r"PicoHandPacket\.Encode\([^;]*false[^;]*0[^;]*EmptyJointPositions")
 
 
 def test_udp_bridge_caps_receive_work_per_frame() -> None:

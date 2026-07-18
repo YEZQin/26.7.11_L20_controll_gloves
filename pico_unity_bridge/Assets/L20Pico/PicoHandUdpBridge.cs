@@ -20,6 +20,7 @@ namespace L20Pico
 
         static readonly byte[] DiscoverBytes = Encoding.ASCII.GetBytes(DiscoverMessage);
         static readonly byte[] ReadyBytes = Encoding.ASCII.GetBytes(ReadyMessage);
+        static readonly Vector3[] EmptyJointPositions = new Vector3[PicoHandPacket.JointCount];
         static readonly IPEndPoint BroadcastEndpoint =
             new IPEndPoint(IPAddress.Broadcast, ProtocolPort);
         static readonly List<XRHandSubsystem> HandSubsystems = new List<XRHandSubsystem>();
@@ -128,13 +129,16 @@ namespace L20Pico
                 return;
 
             var sourceTimeUs = (ulong)(Time.realtimeSinceStartupAsDouble * 1_000_000.0);
+            var leftJointsUpdated = (updateSuccessFlags
+                & XRHandSubsystem.UpdateSuccessFlags.LeftHandJoints) != 0;
+            var rightJointsUpdated = (updateSuccessFlags
+                & XRHandSubsystem.UpdateSuccessFlags.RightHandJoints) != 0;
             unchecked
             {
-                // Send both states on every Dynamic update. An untracked XRHand encodes
-                // tracked=false with a zero mask so the host disarms immediately instead
-                // of waiting for its stale-frame watchdog.
-                SendHand(subsystem.leftHand, 0, ++_leftSequence, sourceTimeUs);
-                SendHand(subsystem.rightHand, 1, ++_rightSequence, sourceTimeUs);
+                // Send both states on every Dynamic update. Missing fresh joint data is
+                // encoded as untracked even if a provider retains its previous XRHand.
+                SendHand(subsystem.leftHand, 0, ++_leftSequence, sourceTimeUs, leftJointsUpdated);
+                SendHand(subsystem.rightHand, 1, ++_rightSequence, sourceTimeUs, rightJointsUpdated);
             }
         }
 
@@ -195,14 +199,27 @@ namespace L20Pico
             }
         }
 
-        void SendHand(XRHand hand, byte handedness, uint sequence, ulong sourceTimeUs)
+        void SendHand(
+            XRHand hand,
+            byte handedness,
+            uint sequence,
+            ulong sourceTimeUs,
+            bool jointsUpdated)
         {
             if (_udp == null || _hostEndpoint == null)
                 return;
 
             try
             {
-                var packet = PicoHandPacket.Encode(hand, handedness, sequence, sourceTimeUs);
+                var packet = jointsUpdated && hand.isTracked
+                    ? PicoHandPacket.Encode(hand, handedness, sequence, sourceTimeUs)
+                    : PicoHandPacket.Encode(
+                        handedness,
+                        false,
+                        sequence,
+                        sourceTimeUs,
+                        0,
+                        EmptyJointPositions);
                 _udp.Send(packet, packet.Length, _hostEndpoint);
             }
             catch (SocketException error) when (IsWouldBlock(error.SocketErrorCode))
