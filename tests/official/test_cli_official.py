@@ -11,6 +11,8 @@ from l20_official.cli import main, parser
 from l20_official.springvr_frames import SpringVrPreflight
 from l20_official.springvr_protocol import SpringVrFrame
 
+from .pico_packets import anatomical_hand, make_pico_frame
+
 
 def test_gui_defaults_to_manual_and_simulated_tactile() -> None:
     args = parser().parse_args(["gui", "--hand", "right", "--frames", "5"])
@@ -19,6 +21,260 @@ def test_gui_defaults_to_manual_and_simulated_tactile() -> None:
     assert args.springvr_retarget == "direct"
     assert args.viewer
     assert args.dashboard
+
+
+def test_gui_parser_accepts_pico_and_official_udp_defaults() -> None:
+    args = parser().parse_args(["gui", "--input", "pico"])
+
+    assert args.input == "pico"
+    assert (args.pico_host, args.pico_port) == ("0.0.0.0", 15030)
+    assert args.pico_auto_arm is None
+
+
+def test_gui_pico_options_are_forwarded_and_default_auto_arm_only_in_pico_mode(
+    monkeypatch,
+) -> None:
+    captured = []
+    monkeypatch.setattr(
+        cli, "_run_runtime", lambda config, _frames: captured.append(config) or 0
+    )
+
+    assert main(["gui", "--input", "manual", "--frames", "1"]) == 0
+    assert main(["gui", "--input", "pico", "--frames", "1"]) == 0
+    assert main(
+        [
+            "gui",
+            "--input",
+            "pico",
+            "--pico-host",
+            "127.0.0.1",
+            "--pico-port",
+            "16030",
+            "--no-pico-auto-arm",
+            "--frames",
+            "1",
+        ]
+    ) == 0
+
+    assert not captured[0].pico_auto_arm
+    assert captured[1].pico_auto_arm
+    assert (captured[1].pico_host, captured[1].pico_port) == ("0.0.0.0", 15030)
+    assert not captured[2].pico_auto_arm
+    assert (captured[2].pico_host, captured[2].pico_port) == ("127.0.0.1", 16030)
+
+
+def test_pico_listen_parser_uses_official_defaults() -> None:
+    args = parser().parse_args(["pico-listen"])
+
+    assert (args.host, args.port) == ("0.0.0.0", 15030)
+    assert args.hand == "right"
+    assert args.count == 0
+    assert args.timeout is None
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["pico-listen", "--hand", "both"],
+        ["pico-listen", "--port", "not-a-port"],
+        ["pico-listen", "--count", "-1"],
+    ],
+    ids=("choice", "type", "count"),
+)
+def test_pico_listen_argparse_errors_state_hardware_boundary(
+    capsys, argv: list[str]
+) -> None:
+    with pytest.raises(SystemExit) as exited:
+        main(argv)
+
+    assert exited.value.code == 2
+    assert "hardware_output=false" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["pico-listen", "--unknown-option"],
+        ["pico-listen", "unexpected-positional"],
+    ],
+    ids=("unknown-option", "unexpected-positional"),
+)
+def test_pico_listen_root_parser_errors_state_hardware_boundary(
+    capsys, argv: list[str]
+) -> None:
+    with pytest.raises(SystemExit) as exited:
+        main(argv)
+
+    assert exited.value.code == 2
+    assert "hardware_output=false" in capsys.readouterr().err
+
+
+def test_unrelated_subcommand_root_parser_error_omits_pico_hardware_boundary(
+    capsys,
+) -> None:
+    with pytest.raises(SystemExit) as exited:
+        main(["validate", "--unknown-option"])
+
+    assert exited.value.code == 2
+    assert "hardware_output=false" not in capsys.readouterr().err
+
+
+def test_pico_listen_distinguishes_discovery_and_hand_filter_before_pose_count(
+    monkeypatch, capsys
+) -> None:
+    frames = [
+        None,
+        anatomical_hand("left", sequence=1, received_at=10.0),
+        anatomical_hand("right", sequence=1, received_at=10.01),
+    ]
+
+    class Receiver:
+        address = ("0.0.0.0", 15030)
+
+        def __init__(self, host, port):
+            assert (host, port) == self.address
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+        def receive_once(self, *, timeout=None):
+            assert timeout == 0.25
+            return frames.pop(0)
+
+    monkeypatch.setattr(cli, "PicoUdpReceiver", Receiver)
+
+    assert main(["pico-listen", "--count", "1", "--timeout", "0.25"]) == 0
+    output = capsys.readouterr().out
+    assert "discovery_or_non_pose=true" in output
+    assert "discovery=true" not in output
+    assert "filtered_hand=left" in output
+    assert "selected_hand=right" in output
+    assert "seq=1" in output
+    assert "valid_joints=26" in output
+    assert "total=2" in output and "valid=1" in output and "rejected=1" in output
+    assert all("hardware_output=false" in line for line in output.splitlines())
+
+
+def test_pico_listen_tracking_lost_does_not_increment_pose_count(
+    monkeypatch, capsys
+) -> None:
+    frames = [
+        make_pico_frame(
+            sequence=1,
+            tracked=False,
+            joint_mask=0,
+            received_at=10.0,
+        ),
+        anatomical_hand(sequence=2, received_at=10.01),
+    ]
+
+    class Receiver:
+        address = ("127.0.0.1", 15030)
+
+        def __init__(self, *_args):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+        def receive_once(self, *, timeout=None):
+            return frames.pop(0)
+
+    monkeypatch.setattr(cli, "PicoUdpReceiver", Receiver)
+
+    assert main(["pico-listen", "--count", "1"]) == 0
+    output = capsys.readouterr().out
+    assert "tracking_lost=true" in output
+    assert "seq=2" in output
+    assert output.count("seq=2") == 1
+    assert all("hardware_output=false" in line for line in output.splitlines())
+
+
+def test_pico_listen_discovery_only_then_timeout_is_nonzero(
+    monkeypatch, capsys
+) -> None:
+    items = [None, socket.timeout("no pose")]
+
+    class Receiver:
+        address = ("0.0.0.0", 15030)
+
+        def __init__(self, *_args):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+        def receive_once(self, *, timeout=None):
+            item = items.pop(0)
+            if isinstance(item, BaseException):
+                raise item
+            return item
+
+    monkeypatch.setattr(cli, "PicoUdpReceiver", Receiver)
+
+    assert main(["pico-listen", "--count", "1", "--timeout", "0.01"]) == 1
+    captured = capsys.readouterr()
+    assert "discovery_or_non_pose=true" in captured.out
+    assert "discovery=true" not in captured.out
+    assert "timeout" in captured.err.lower()
+    assert "hardware_output=false" in captured.err
+
+
+@pytest.mark.parametrize("failure", ["bind", "decode", "receive"])
+def test_pico_listen_errors_always_state_hardware_boundary(
+    monkeypatch, capsys, failure: str
+) -> None:
+    class Receiver:
+        address = ("0.0.0.0", 15030)
+
+        def __init__(self, *_args):
+            if failure == "bind":
+                raise OSError("bind failed")
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+        def receive_once(self, *, timeout=None):
+            if failure == "decode":
+                raise ValueError("invalid packet")
+            raise OSError("receive failed")
+
+    monkeypatch.setattr(cli, "PicoUdpReceiver", Receiver)
+
+    assert main(["pico-listen", "--count", "1"]) == 1
+    error = capsys.readouterr().err.lower()
+    assert failure in error or "invalid packet" in error
+    assert "hardware_output=false" in error
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["gui", "--input", "pico", "--pico-port", "-1", "--frames", "1"],
+        ["gui", "--input", "pico", "--pico-port", "65536", "--frames", "1"],
+        ["pico-listen", "--port", "-1", "--count", "1"],
+        ["pico-listen", "--port", "65536", "--count", "1"],
+    ],
+)
+def test_pico_cli_invalid_ports_fail_with_hardware_boundary(
+    capsys, argv: list[str]
+) -> None:
+    assert main(argv) == 1
+    error = capsys.readouterr().err.lower()
+    assert "port" in error
+    assert "hardware_output=false" in error
 
 
 def test_root_help_describes_six_page_control_station(capsys) -> None:

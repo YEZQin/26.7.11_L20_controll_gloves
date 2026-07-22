@@ -9,6 +9,7 @@ import pytest
 from l20_official.runtime import (
     CAMERA_COMMAND_SMOOTHING_RATE,
     DEFAULT_COMMAND_SMOOTHING_RATE,
+    PICO_COMMAND_SMOOTHING_RATE,
     SPRINGVR_COMMAND_SMOOTHING_RATE,
     OfficialRuntime,
     RuntimeConfig,
@@ -16,6 +17,7 @@ from l20_official.runtime import (
 )
 from l20_official.camera_frames import CameraDiagnostics, CameraDisplayFrame
 from l20_official.camera_teleop import CameraWorkerUpdate
+from l20_official.dashboard_model import DashboardState
 from l20_official.frames import SafetyEvent, SourceFrame
 from l20_official.protocol import OfficialCommand20
 
@@ -49,6 +51,23 @@ def test_runtime_rejects_hardware_or_invalid_source() -> None:
         assert "input" in str(exc)
     else:
         raise AssertionError("hardware input/output mode must not exist")
+
+
+def test_pico_runtime_config_uses_official_udp_defaults() -> None:
+    config = RuntimeConfig(hand="right", input="pico")
+
+    assert (config.pico_host, config.pico_port) == ("0.0.0.0", 15030)
+    assert config.pico_auto_arm
+
+
+@pytest.mark.parametrize("port", [-1, 65536])
+def test_pico_runtime_config_rejects_invalid_udp_port(port: int) -> None:
+    with pytest.raises(ValueError, match="pico_port"):
+        RuntimeConfig(input="pico", pico_port=port)
+
+
+def test_dashboard_state_accepts_pico_input_mode() -> None:
+    assert DashboardState.initial("right", input_mode="pico").input_mode == "pico"
 
 
 def test_glove_replay_drives_last_recorded_raw_command() -> None:
@@ -120,6 +139,15 @@ def test_springvr_uses_fast_smoothing_and_backend_dynamics() -> None:
     assert response != target
     response = springvr.smoother.apply(target, dt=0.002)
     assert response == target
+
+
+def test_pico_uses_low_latency_smoothing_without_springvr_backend_dynamics() -> None:
+    pico = OfficialRuntime(RuntimeConfig(hand="right", input="pico"))
+
+    assert PICO_COMMAND_SMOOTHING_RATE == 3000.0
+    assert pico.smoother.max_delta_per_second == PICO_COMMAND_SMOOTHING_RATE
+    assert pico.backend.position_kp == 10.0
+    assert pico.backend.joint_damping == 0.8
 
 
 @pytest.mark.parametrize("mode", ["manual", "glove", "ros2"])

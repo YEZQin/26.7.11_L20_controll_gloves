@@ -12,6 +12,8 @@ from typing import Sequence
 
 from .glove import GloveReplay, UdpGloveReceiver
 from .manifest import OfficialManifest
+from .pico_health import PicoHealthMonitor
+from .pico_receiver import PicoUdpReceiver
 from .runtime import OfficialRuntime, RuntimeConfig
 from .tactile import TactileReplay
 from .dex_service import build_wsl_command
@@ -19,6 +21,26 @@ from .hand_landmarker import install_hand_model, verify_hand_model
 from .springvr_health import SpringVrIntegrityMonitor
 from .springvr_launcher import MiigloveLauncher
 from .springvr_receiver import SpringVrUdpReceiver
+
+
+class _OfficialArgumentParser(argparse.ArgumentParser):
+    def parse_known_args(
+        self,
+        args: Sequence[str] | None = None,
+        namespace: argparse.Namespace | None = None,
+    ) -> tuple[argparse.Namespace, list[str]]:
+        self._selected_command = None
+        parsed, remaining = super().parse_known_args(args, namespace)
+        self._selected_command = getattr(parsed, "command", None)
+        return parsed, remaining
+
+    def error(self, message: str) -> None:
+        if (
+            self.prog.endswith(" pico-listen")
+            or self._selected_command == "pico-listen"
+        ):
+            message = f"{message} hardware_output=false"
+        super().error(message)
 
 
 def _non_negative(value: str) -> int:
@@ -59,14 +81,18 @@ def validate_camera_environment(hand: str, model: Path) -> None:
 
 
 def parser() -> argparse.ArgumentParser:
-    root = argparse.ArgumentParser(prog="l20-official", description="官方 L20 MuJoCo 遥操与传感控制站")
+    root = _OfficialArgumentParser(prog="l20-official", description="官方 L20 MuJoCo 遥操与传感控制站")
     commands = root.add_subparsers(dest="command", required=True)
     validate = commands.add_parser("validate", help="校验官方 URDF/MJCF、哈希和关节映射")
     validate.add_argument("--hand", choices=("left", "right", "both"), default="both")
 
     gui = commands.add_parser("gui", help="打开 MuJoCo 模型窗口与六页控制站")
     gui.add_argument("--hand", choices=("left", "right"), default="right")
-    gui.add_argument("--input", choices=("manual", "glove", "replay", "camera", "ros2", "springvr"), default="manual")
+    gui.add_argument(
+        "--input",
+        choices=("manual", "glove", "replay", "camera", "ros2", "springvr", "pico"),
+        default="manual",
+    )
     gui.add_argument("--replay-path", type=Path)
     gui.add_argument("--tactile", choices=("simulated", "replay", "ros2"), default="simulated")
     gui.add_argument("--tactile-replay-path", type=Path)
@@ -81,6 +107,11 @@ def parser() -> argparse.ArgumentParser:
     gui.add_argument("--camera-width", type=_positive, default=1280)
     gui.add_argument("--camera-height", type=_positive, default=720)
     gui.add_argument("--camera-auto-arm", action=argparse.BooleanOptionalAction, default=None)
+    gui.add_argument("--pico-host", default="0.0.0.0")
+    gui.add_argument("--pico-port", type=int, default=15030)
+    gui.add_argument(
+        "--pico-auto-arm", action=argparse.BooleanOptionalAction, default=None
+    )
     gui.add_argument("--springvr-sdk-root", type=Path)
     gui.add_argument("--springvr-host", default="0.0.0.0")
     gui.add_argument("--springvr-port", type=int, default=7652)
@@ -111,6 +142,15 @@ def parser() -> argparse.ArgumentParser:
     springvr_listen.add_argument("--port", type=int, default=7652)
     springvr_listen.add_argument("--count", type=_non_negative, default=0)
     springvr_listen.add_argument("--timeout", type=float, default=None)
+
+    pico_listen = commands.add_parser(
+        "pico-listen", help="listen for and validate PICO XR Hands UDP frames"
+    )
+    pico_listen.add_argument("--host", default="0.0.0.0")
+    pico_listen.add_argument("--port", type=int, default=15030)
+    pico_listen.add_argument("--hand", choices=("left", "right"), default="right")
+    pico_listen.add_argument("--count", type=_non_negative, default=0)
+    pico_listen.add_argument("--timeout", type=float, default=None)
 
     camera_validate = commands.add_parser("camera-validate", help="校验摄像头、MediaPipe 与 WSL 优化器")
     camera_validate.add_argument("--hand", choices=("left", "right", "both"), default="both")
@@ -273,6 +313,108 @@ def dispatch(args: argparse.Namespace) -> int:
                 )
                 received += 1
         return 0
+    if args.command == "pico-listen":
+        if not 0 <= args.port <= 65535:
+            print(
+                "PICO UDP port must be 0..65535 hardware_output=false",
+                file=sys.stderr,
+            )
+            return 1
+        monitor = PicoHealthMonitor()
+        try:
+            receiver_context = PicoUdpReceiver(args.host, args.port)
+        except OSError as exc:
+            print(
+                f"PICO UDP bind failed: {exc} hardware_output=false",
+                file=sys.stderr,
+            )
+            return 1
+        with receiver_context as receiver:
+            print(
+                f"listening udp://{receiver.address[0]}:{receiver.address[1]} "
+                f"selected_hand={args.hand} hardware_output=false"
+            )
+            received = 0
+            while args.count == 0 or received < args.count:
+                try:
+                    frame = receiver.receive_once(timeout=args.timeout)
+                except (BlockingIOError, TimeoutError, socket.timeout) as exc:
+                    print(
+                        f"PICO receive timeout/unavailable: {exc} "
+                        "hardware_output=false",
+                        file=sys.stderr,
+                    )
+                    return 1
+                except OSError as exc:
+                    print(
+                        f"PICO UDP receive failed: {exc} hardware_output=false",
+                        file=sys.stderr,
+                    )
+                    return 1
+                except ValueError as exc:
+                    print(
+                        f"PICO invalid frame: {exc} hardware_output=false",
+                        file=sys.stderr,
+                    )
+                    return 1
+                if frame is None:
+                    print(
+                        f"discovery_or_non_pose=true pose_count={received} "
+                        "hardware_output=false"
+                    )
+                    continue
+                if frame.hand != args.hand:
+                    monitor.reject(
+                        f"PICO frame hand {frame.hand!r} does not match selected "
+                        f"hand {args.hand!r}"
+                    )
+                    health = monitor.snapshot(frame.received_at)
+                    print(
+                        f"filtered_hand={frame.hand} selected_hand={args.hand} "
+                        f"total={health.total} valid={health.valid} "
+                        f"rejected={health.rejected} pose_count={received} "
+                        "hardware_output=false"
+                    )
+                    continue
+                if not frame.tracked:
+                    if not monitor.tracking_lost(frame):
+                        health = monitor.snapshot(frame.received_at)
+                        print(
+                            f"PICO invalid frame: {health.last_error} "
+                            "hardware_output=false",
+                            file=sys.stderr,
+                        )
+                        return 1
+                    health = monitor.snapshot(frame.received_at)
+                    print(
+                        f"tracking_lost=true selected_hand={args.hand} "
+                        f"seq={frame.sequence} total={health.total} "
+                        f"valid={health.valid} rejected={health.rejected} "
+                        f"pose_count={received} hardware_output=false"
+                    )
+                    continue
+                if not monitor.accept(frame):
+                    health = monitor.snapshot(frame.received_at)
+                    print(
+                        f"PICO invalid frame: {health.last_error} "
+                        "hardware_output=false",
+                        file=sys.stderr,
+                    )
+                    return 1
+                received += 1
+                health = monitor.snapshot(frame.received_at)
+                frame_age = health.frame_age_ms or 0.0
+                print(
+                    f"seq={frame.sequence} hand={frame.hand} "
+                    f"selected_hand={args.hand} fps={health.fps:.1f} "
+                    f"frame_age_ms={frame_age:.1f} "
+                    f"valid_joints={frame.joint_mask.bit_count()} "
+                    f"total={health.total} valid={health.valid} "
+                    f"rejected={health.rejected} dropped={health.dropped} "
+                    f"out_of_order={health.out_of_order} source={frame.source!r} "
+                    "hardware_output=false"
+                )
+        return 0
     if args.command == "camera-validate":
         hands = ("left", "right") if args.hand == "both" else (args.hand,)
         for hand in hands:
@@ -313,6 +455,13 @@ def dispatch(args: argparse.Namespace) -> int:
                     args.camera_auto_arm
                     if args.camera_auto_arm is not None
                     else args.input == "camera"
+                ),
+                pico_host=args.pico_host,
+                pico_port=args.pico_port,
+                pico_auto_arm=(
+                    args.pico_auto_arm
+                    if args.pico_auto_arm is not None
+                    else args.input == "pico"
                 ),
                 springvr_sdk_root=args.springvr_sdk_root,
                 springvr_host=args.springvr_host,
@@ -365,8 +514,8 @@ def dispatch(args: argparse.Namespace) -> int:
 def main(argv: Sequence[str] | None = None) -> int:
     try:
         return dispatch(parser().parse_args(argv))
-    except (OSError, RuntimeError, ValueError) as exc:
-        print(f"error: {exc}", file=sys.stderr)
+    except (OSError, RuntimeError, ValueError, OverflowError) as exc:
+        print(f"error: {exc} hardware_output=false", file=sys.stderr)
         return 1
 
 

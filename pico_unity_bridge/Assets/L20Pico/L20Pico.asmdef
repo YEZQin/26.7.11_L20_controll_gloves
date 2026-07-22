@@ -1,0 +1,17 @@
+{
+  "name": "L20Pico",
+  "rootNamespace": "L20Pico",
+  "references": [
+    "Unity.XR.Hands",
+    "UnityEngine.SpatialTracking"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

@@ -7,7 +7,13 @@ from .protocol import OfficialCommand20
 
 
 WATCHDOG_MODES = frozenset(
-    {ControlMode.GLOVE, ControlMode.CAMERA, ControlMode.ROS2, ControlMode.SPRINGVR}
+    {
+        ControlMode.GLOVE,
+        ControlMode.CAMERA,
+        ControlMode.ROS2,
+        ControlMode.SPRINGVR,
+        ControlMode.PICO,
+    }
 )
 
 
@@ -47,6 +53,7 @@ class ControlArbiter:
         self.armed = False
         self.hold = False
         self.estopped = False
+        self._manual_hold = False
         self.last_command = initial_command
         self.last_frame_at: float | None = None
         self.last_emitted_at: float | None = None
@@ -56,7 +63,10 @@ class ControlArbiter:
     def select_mode(self, mode: ControlMode, *, now: float) -> None:
         self.mode = ControlMode(mode)
         self.armed = False
-        self.hold = self.mode is ControlMode.SPRINGVR
+        self.hold = self._manual_hold or self.mode in {
+            ControlMode.SPRINGVR,
+            ControlMode.PICO,
+        }
         self.last_frame_at = now
         self.pending = True
 
@@ -64,7 +74,7 @@ class ControlArbiter:
         if self.estopped:
             raise RuntimeError("cannot arm while emergency stop is active")
         self.armed = True
-        self.hold = False
+        self.hold = self._manual_hold
         self.last_frame_at = now
 
     def handle(self, event: SafetyEvent, *, now: float) -> None:
@@ -81,8 +91,10 @@ class ControlArbiter:
             self.armed = False
             self.hold = True
         elif event is SafetyEvent.HOLD:
+            self._manual_hold = True
             self.hold = True
         elif event is SafetyEvent.RESUME:
+            self._manual_hold = False
             if (
                 not self.estopped
                 and (self.mode not in WATCHDOG_MODES or self.armed)
@@ -94,7 +106,7 @@ class ControlArbiter:
         self.last_frame_at = now
 
     def ingest(self, frame: SourceFrame) -> bool:
-        if self.estopped or frame.source != self.mode.value:
+        if self.estopped or self.hold or frame.source != self.mode.value:
             return False
         if self.mode in WATCHDOG_MODES and not self.armed:
             return False

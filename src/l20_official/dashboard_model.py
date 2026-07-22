@@ -45,7 +45,9 @@ class DashboardState:
     def initial(cls, hand: str, *, input_mode: str = "manual") -> "DashboardState":
         if hand not in {"left", "right"}:
             raise ValueError("hand must be left or right")
-        if input_mode not in {"manual", "glove", "replay", "camera", "ros2", "springvr"}:
+        if input_mode not in {
+            "manual", "glove", "replay", "camera", "ros2", "springvr", "pico"
+        }:
             raise ValueError("invalid dashboard input mode")
         command = OfficialCommand20.from_values([255] * 20)
         sliders = tuple(

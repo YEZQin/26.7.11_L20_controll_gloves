@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from l20_official.arbitration import CommandSmoother, ControlArbiter
+from l20_official.arbitration import WATCHDOG_MODES, CommandSmoother, ControlArbiter
 from l20_official.frames import ControlMode, SafetyEvent, SourceFrame
 from l20_official.protocol import OfficialCommand20
 
@@ -61,8 +61,29 @@ def test_springvr_requires_explicit_arm_and_starts_in_hold() -> None:
     assert arbiter.tick(0.03).command == command(20)
 
 
+def test_pico_is_a_watched_mode_that_requires_arm() -> None:
+    assert ControlMode.PICO in WATCHDOG_MODES
+    arbiter = ControlArbiter(command(255), watchdog_seconds=0.150)
+    arbiter.select_mode(ControlMode.PICO, now=0.0)
+
+    assert not arbiter.ingest(frame("pico", 0.01, 1, 20))
+    arbiter.arm(now=0.01)
+    assert arbiter.ingest(frame("pico", 0.02, 2, 20))
+
+    decision = arbiter.tick(0.171)
+    assert decision.hold
+    assert not decision.armed
+
+
 @pytest.mark.parametrize(
-    "mode", [ControlMode.GLOVE, ControlMode.CAMERA, ControlMode.ROS2, ControlMode.SPRINGVR]
+    "mode",
+    [
+        ControlMode.GLOVE,
+        ControlMode.CAMERA,
+        ControlMode.ROS2,
+        ControlMode.SPRINGVR,
+        ControlMode.PICO,
+    ],
 )
 def test_resume_cannot_clear_hold_for_an_unarmed_watchdog_mode(mode: ControlMode) -> None:
     arbiter = ControlArbiter(command(255))
@@ -80,6 +101,23 @@ def test_resume_still_clears_hold_after_watchdog_mode_is_armed() -> None:
     arbiter.handle(SafetyEvent.HOLD, now=0.02)
     arbiter.handle(SafetyEvent.RESUME, now=0.03)
     assert not arbiter.tick(0.03).hold
+
+
+def test_pico_hold_stays_latched_until_explicit_resume() -> None:
+    arbiter = ControlArbiter(command(255))
+    arbiter.select_mode(ControlMode.PICO, now=0.0)
+    arbiter.arm(now=0.0)
+    assert arbiter.ingest(frame("pico", 0.01, 1, 20))
+    arbiter.handle(SafetyEvent.HOLD, now=0.02)
+    arbiter.handle(SafetyEvent.ARM, now=0.025)
+
+    assert not arbiter.ingest(frame("pico", 0.03, 2, 30))
+    held = arbiter.tick(0.03)
+    assert held.armed and held.hold and held.command == command(20)
+
+    arbiter.handle(SafetyEvent.RESUME, now=0.04)
+    assert arbiter.ingest(frame("pico", 0.05, 3, 30))
+    assert not arbiter.tick(0.05).hold
 
 
 def test_estop_has_priority_and_requires_explicit_reset() -> None:
