@@ -2,8 +2,8 @@
 
 ## 2026-07-22 PICO 4 Ultra 手势遥操：软件与操作者实机验收
 
-本次变更保存在 `codex/pico4-ultra-hand-tracking` 功能分支，保持 **SIMULATION ONLY /
-HARDWARE OUTPUT DISABLED**，不合并 `main`。PICO 输入与 camera、SpringVR 是互斥模式，
+本次变更由 `codex/pico4-ultra-hand-tracking` 功能分支通过 GitHub PR 合入 `main`，保留完整提交历史，
+并保持 **SIMULATION ONLY / HARDWARE OUTPUT DISABLED**。PICO 输入与 camera、SpringVR 是互斥模式，
 仅 PICO 模式绑定 UDP `15030`，不会启动 PC 摄像头、MediaPipe/WSL、Miiglove 或 SpringVR。
 
 黄金包 `data/pico_hand_sample.bin` 由 Python `encode_pico_packet()` 生成：固定 340 字节、右手、
@@ -27,7 +27,7 @@ Hands Only/60 Hz、同一局域网和 Windows 防火墙、Unity Android 构建/A
 
 - PICO 协议、接收器、健康、映射、运行时、Unity 静态契约、文档契约、CLI、仲裁器和 Dashboard 组合：
   **207 passed in 11.61s**；
-- 发布前全项目回归（`QT_QPA_PLATFORM=offscreen`）：**569 passed in 33.72s**；
+- 合并前全项目回归（`QT_QPA_PLATFORM=offscreen`）：**569 passed in 27.73s**；
 - 黄金包单独解码/映射：`golden_ok=true bytes=340 hand=right sequence=42 mapped_q20=20`
   且保留槽为 `(255.0, 255.0, 255.0, 255.0)`；
 - `validate --hand both`：左右手均为 `ok=true`、`mapping=sdk_urdf`、`hardware_output=false`；

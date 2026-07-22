@@ -31,8 +31,8 @@ LinkerHand L20 MuJoCo 手部遥操作平台。一个项目同时支持：
 MuJoCo 后端。它们是互斥模式：启动时只选择一个实时输入源，不能让相机、SpringVR 手套和
 PICO 头显同时占用控制权；`--input pico` 不启动摄像头、MediaPipe/WSL、Miiglove 或 SpringVR。
 
-当前相机低延迟实现和数据手套快速映射都已位于 `main` 的统一代码中；PICO 接入保存在
-`codex/pico4-ultra-hand-tracking` 功能分支。PICO 4 Ultra 的头显配置、构建、安装、诊断和实机验收边界见
+相机低延迟实现、数据手套快速映射和 PICO 接入三种输入均已位于 `main` 的统一代码中，
+不需要切换历史功能分支。PICO 4 Ultra 的头显配置、构建、安装、诊断和实机验收边界见
 [PICO 4 Ultra 手势遥操操作手册](docs/pico4-ultra-hand-teleop-usage.md)。
 
 ## 统一数据流与安全边界
@@ -88,7 +88,7 @@ PICO 4 Ultra 手部追踪
 ## 克隆与基础安装
 
 ```powershell
-git clone --branch codex/pico4-ultra-hand-tracking --single-branch https://github.com/YEZQin/26.7.11_L20_controll_gloves.git
+git clone https://github.com/YEZQin/26.7.11_L20_controll_gloves.git
 cd 26.7.11_L20_controll_gloves
 
 $Python312 = py -3.12 -c "import sys; print(sys.executable)"

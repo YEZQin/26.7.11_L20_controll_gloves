@@ -112,7 +112,7 @@ def test_readme_has_copy_paste_quickstart_for_all_three_live_inputs() -> None:
     readme = README.read_text(encoding="utf-8")
 
     required = (
-        "git clone --branch codex/pico4-ultra-hand-tracking --single-branch",
+        "git clone https://github.com/YEZQin/26.7.11_L20_controll_gloves.git",
         "--input springvr --springvr-retarget direct --viewer --dashboard --real-time --frames 0",
         "--input camera --camera 0 --viewer --dashboard --real-time --frames 0",
         "adb shell monkey -p com.yezqin.l20picobridge 1",
@@ -123,6 +123,8 @@ def test_readme_has_copy_paste_quickstart_for_all_three_live_inputs() -> None:
         assert text in readme
 
     assert "一次只运行一个 `--input` 实时控制命令" in readme
+    assert "三种输入均已位于 `main`" in readme
+    assert "git clone --branch codex/pico4-ultra-hand-tracking" not in readme
 
 
 def test_pico_guide_records_completed_operator_acceptance() -> None:
