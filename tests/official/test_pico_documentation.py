@@ -104,3 +104,30 @@ def test_readme_and_verification_make_pico_a_peer_exclusive_mode() -> None:
     assert "PICO 4 Ultra" in verification
     assert "pico_hand_sample.bin" in verification
     assert GOLDEN_SHA256 in verification
+    assert "2026-07-22" in verification
+    assert "PICO 能够比较完美地控制 L20 仿真模型" in verification
+
+
+def test_readme_has_copy_paste_quickstart_for_all_three_live_inputs() -> None:
+    readme = README.read_text(encoding="utf-8")
+
+    required = (
+        "git clone --branch codex/pico4-ultra-hand-tracking --single-branch",
+        "--input springvr --springvr-retarget direct --viewer --dashboard --real-time --frames 0",
+        "--input camera --camera 0 --viewer --dashboard --real-time --frames 0",
+        "adb shell monkey -p com.yezqin.l20picobridge 1",
+        "--input pico --pico-host 0.0.0.0 --pico-port 15030 --viewer --dashboard --real-time --frames 0",
+        "头显端保持桥接应用打开并在前台运行",
+    )
+    for text in required:
+        assert text in readme
+
+    assert "一次只运行一个 `--input` 实时控制命令" in readme
+
+
+def test_pico_guide_records_completed_operator_acceptance() -> None:
+    guide = GUIDE.read_text(encoding="utf-8")
+
+    assert "2026-07-22 操作者实机验收" in guide
+    assert "PICO 能够比较完美地控制 L20 仿真模型" in guide
+    assert "不代表实体 L20 硬件输出已经启用或通过验收" in guide

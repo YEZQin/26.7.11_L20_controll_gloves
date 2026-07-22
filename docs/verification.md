@@ -1,9 +1,9 @@
 # L20 MuJoCo 平台验证记录
 
-## 2026-07-18 PICO 4 Ultra 手势遥操：离线契约与待实机验收
+## 2026-07-22 PICO 4 Ultra 手势遥操：软件与操作者实机验收
 
-本次变更位于仅本地分支 `codex/pico4-ultra-hand-tracking`，保持 **SIMULATION ONLY /
-HARDWARE OUTPUT DISABLED**；未合并 `main`、未推送远程。PICO 输入与 camera、SpringVR 是互斥模式，
+本次变更保存在 `codex/pico4-ultra-hand-tracking` 功能分支，保持 **SIMULATION ONLY /
+HARDWARE OUTPUT DISABLED**，不合并 `main`。PICO 输入与 camera、SpringVR 是互斥模式，
 仅 PICO 模式绑定 UDP `15030`，不会启动 PC 摄像头、MediaPipe/WSL、Miiglove 或 SpringVR。
 
 黄金包 `data/pico_hand_sample.bin` 由 Python `encode_pico_packet()` 生成：固定 340 字节、右手、
@@ -19,14 +19,15 @@ sequence `42`、26 个关节全掩码。SHA-256：
 Hands Only/60 Hz、同一局域网和 Windows 防火墙、Unity Android 构建/ADB 安装、首帧 auto-arm、
 `--no-pico-auto-arm`、150 ms HOLD/DISARM 与 `hardware_output=false`。
 
-本机自动化只证明协议、映射、运行时、UI 和 Unity 静态/已有构建证据；不声称已完成 PICO 4 Ultra APK
-安装或真实佩戴手势方向的物理验收。实机验收需在操作者自己的头显、同一局域网及 Windows 主机上重新完成。
+2026-07-22，操作者完成 PICO 4 Ultra APK 安装、桥接应用运行和真实佩戴手势到 MuJoCo 的端到端验收，
+反馈为“PICO 能够比较完美地控制 L20 仿真模型”。该物理验收补充了下面的软件证据，但只覆盖仿真链路；
+不代表实体 L20 硬件输出已经启用或通过验收，`hardware_output=false` 边界保持不变。
 
 本次最终软件验证记录：
 
 - PICO 协议、接收器、健康、映射、运行时、Unity 静态契约、文档契约、CLI、仲裁器和 Dashboard 组合：
   **207 passed in 11.61s**；
-- 全项目（`QT_QPA_PLATFORM=offscreen`）：**567 passed in 30.50s**；
+- 发布前全项目回归（`QT_QPA_PLATFORM=offscreen`）：**569 passed in 33.72s**；
 - 黄金包单独解码/映射：`golden_ok=true bytes=340 hand=right sequence=42 mapped_q20=20`
   且保留槽为 `(255.0, 255.0, 255.0, 255.0)`；
 - `validate --hand both`：左右手均为 `ok=true`、`mapping=sdk_urdf`、`hardware_output=false`；

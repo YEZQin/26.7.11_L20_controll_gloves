@@ -8,6 +8,7 @@ LinkerHand L20 MuJoCo 手部遥操作平台。一个项目同时支持：
 
 - SpringVR/Miiglove 数据手套实时遥操；
 - 普通电脑相机 + MediaPipe 手势关键点实时遥操；
+- PICO 4 Ultra 自带手势识别实时遥操；
 - 左右手 L20 官方 URDF/MJCF/STL 模型、状态反馈、看门狗、急停与回放验证。
 
 仓库地址：<https://github.com/YEZQin/26.7.11_L20_controll_gloves>
@@ -30,8 +31,8 @@ LinkerHand L20 MuJoCo 手部遥操作平台。一个项目同时支持：
 MuJoCo 后端。它们是互斥模式：启动时只选择一个实时输入源，不能让相机、SpringVR 手套和
 PICO 头显同时占用控制权；`--input pico` 不启动摄像头、MediaPipe/WSL、Miiglove 或 SpringVR。
 
-当前相机低延迟实现和数据手套快速映射都已位于 `main` 的统一代码中，不需要切换
-历史功能分支。PICO 4 Ultra 的头显配置、构建、安装、诊断和实机验收边界见
+当前相机低延迟实现和数据手套快速映射都已位于 `main` 的统一代码中；PICO 接入保存在
+`codex/pico4-ultra-hand-tracking` 功能分支。PICO 4 Ultra 的头显配置、构建、安装、诊断和实机验收边界见
 [PICO 4 Ultra 手势遥操操作手册](docs/pico4-ultra-hand-teleop-usage.md)。
 
 ## 统一数据流与安全边界
@@ -87,7 +88,7 @@ PICO 4 Ultra 手部追踪
 ## 克隆与基础安装
 
 ```powershell
-git clone https://github.com/YEZQin/26.7.11_L20_controll_gloves.git
+git clone --branch codex/pico4-ultra-hand-tracking --single-branch https://github.com/YEZQin/26.7.11_L20_controll_gloves.git
 cd 26.7.11_L20_controll_gloves
 
 $Python312 = py -3.12 -c "import sys; print(sys.executable)"
@@ -272,6 +273,30 @@ dex-retargeting，并在 WSL Ubuntu 22.04 中安装 Pinocchio/优化器环境。
 `moved=true`。详细原理和排障见
 [相机手势遥操操作手册](docs/camera-dex-retargeting-usage.md)。
 
+## 方式三：PICO 4 Ultra 头显手势遥操
+
+首次使用时，用 Unity 2022.3 LTS 打开 `pico_unity_bridge/`，依次运行菜单
+`L20 PICO/Configure Android Project` 和 `L20 PICO/Build Android Development`，然后安装并启动 APK：
+
+```powershell
+adb install -r .\pico_unity_bridge\Builds\L20PicoBridge-development.apk
+adb shell monkey -p com.yezqin.l20picobridge 1
+```
+
+头显和电脑接入同一局域网后，头显端保持桥接应用打开并在前台运行；电脑端任选一只手启动：
+
+```powershell
+# 右手
+.\.venv\Scripts\python.exe -m l20_official gui --hand right --input pico --pico-host 0.0.0.0 --pico-port 15030 --viewer --dashboard --real-time --frames 0
+
+# 左手
+.\.venv\Scripts\python.exe -m l20_official gui --hand left --input pico --pico-host 0.0.0.0 --pico-port 15030 --viewer --dashboard --real-time --frames 0
+```
+
+APK 安装一次即可；每次遥操时必须启动并保持头显桥接应用在前台。完整的 Unity 配置、UDP 防火墙、
+`pico-listen` 诊断和安全状态说明见
+[PICO 4 Ultra 手势遥操操作手册](docs/pico4-ultra-hand-teleop-usage.md)。
+
 ## 界面反馈与安全控制
 
 数据手套窗口重点显示：
@@ -363,6 +388,8 @@ tests/                     自动化测试
 
 以下命令按当前开发电脑路径整理，可逐段复制到 PowerShell：
 
+> 一次只运行一个 `--input` 实时控制命令。相机、数据手套和 PICO 是三选一，切换方式前先关闭当前 GUI。
+
 ```powershell
 # 进入项目
 cd D:\yezq\26.7.11_L20_controll
@@ -400,6 +427,18 @@ powershell -ExecutionPolicy Bypass -File scripts\setup_camera_wsl.ps1
 
 # 相机：第二个摄像头控制左手
 .\.venv\Scripts\python.exe -m l20_official gui --hand left --input camera --camera 1 --viewer --dashboard --real-time --frames 0
+
+# PICO：安装本机已经构建好的开发 APK（首次安装或 APK 更新后执行）
+adb install -r .\pico_unity_bridge\Builds\L20PicoBridge-development.apk
+
+# PICO：启动头显桥接应用；启动后在头显端保持桥接应用打开并在前台运行
+adb shell monkey -p com.yezqin.l20picobridge 1
+
+# PICO：右手 L20
+.\.venv\Scripts\python.exe -m l20_official gui --hand right --input pico --pico-host 0.0.0.0 --pico-port 15030 --viewer --dashboard --real-time --frames 0
+
+# PICO：左手 L20
+.\.venv\Scripts\python.exe -m l20_official gui --hand left --input pico --pico-host 0.0.0.0 --pico-port 15030 --viewer --dashboard --real-time --frames 0
 
 # 无手套/无相机：样例回放
 .\.venv\Scripts\python.exe -m l20_official gui --hand right --input replay --replay-path data\glove_sample.jsonl --tactile replay --tactile-replay-path data\tactile_sample.jsonl --viewer --dashboard --real-time --frames 600
